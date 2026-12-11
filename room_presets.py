@@ -29,6 +29,8 @@ PRESETS = (
     Preset("Claude Code · 本机", "", "claude-cli", model="sonnet",
            note="使用已安装并登录的原生 claude.exe，路径留空自动查找。纯聊天模式关闭工具、MCP 和自定义技能；不是 Claude API Key 预设。",
            docs="https://code.claude.com/docs/en/cli-reference"),
+    Preset('CodeBuddy CLI · 本机','', 'codebuddy-cli',model='configured',
+           note='腾讯官方 CLI。需单独安装和登录；WorkBuddy 桌面安装不等于 CLI 已就绪。',docs='https://www.codebuddy.cn/docs/cli/headless'),
     Preset("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", protocol="effort",
            docs="https://ai.google.dev/gemini-api/docs/openai"),
     Preset("OpenRouter", "https://openrouter.ai/api/v1", protocol="openrouter",
@@ -71,5 +73,6 @@ PRESETS = (
     Preset("自定义 OpenAI 兼容", "", note="填自己的兼容服务基础地址及密钥，再读取或手填聊天模型 ID。云端须用 HTTPS。"),
 )
 
-FORMATS = {"OpenAI 兼容 · Chat Completions": "openai", "Claude 原生 · Messages": "anthropic",
+FORMATS = {'自定义 CLI':'custom-cli','llama.cpp · 本机 GGUF':'llama-cpp','CodeBuddy · 本机 CLI':'codebuddy-cli',
+           "OpenAI 兼容 · Chat Completions": "openai", "Claude 原生 · Messages": "anthropic",
            "Claude Code · 本机 CLI": "claude-cli", "DeepSeek Harness · 本机 CLI": "dsh-cli"}

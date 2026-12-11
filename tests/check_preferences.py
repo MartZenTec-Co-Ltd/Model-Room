@@ -58,7 +58,7 @@ with TemporaryDirectory(dir=WORK) as temporary:
         app.open_settings()
         root.update()
         settings = app.settings_window
-        assert list(settings.pages) == ["general", "connections", "appearance", "chat", "storage", "about"]
+        assert list(settings.pages) == ["general", "connections", "appearance", "localmodels", "personality", "chat", "storage", "about"]
         labels = [str(w.cget("text")) for w in widgets(settings.window) if "text" in w.keys()]
         assert tr("套用") in labels and tr("自动检测本机 Agent") in labels
         settings.select("appearance")

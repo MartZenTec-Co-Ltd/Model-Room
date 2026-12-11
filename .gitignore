@@ -24,5 +24,13 @@ selftest*.json
 avatars/
 appearance/
 runtime/
+engines/
+models/
+*.gguf
+*.part
+*.part.json
 .DS_Store
 Thumbs.db
+
+agent-tasks/
+agent-audit/

@@ -5,10 +5,12 @@ from pathlib import Path
 
 from room_locale import LANGUAGES, system_language
 
-DEFAULTS = {"language": "", "mode": "light", "accent": "#5262d5", "wallpaper": "",
+DEFAULTS = {"language": "", "mode": "light", "accent": "#526fe8", "wallpaper": "",
             "wallpaper_opacity": 18, "wallpaper_fit": "cover", "auto_detect_agents": True,
             "nickname": "", "avatar": "", "message_font_size": 11, "send_with_enter": True,
-            "show_timestamps": True, "auto_scroll": True, "default_rounds": 6}
+            "show_timestamps": True, "auto_scroll": True, "default_rounds": 6,
+            "moderator_enabled":False, "moderator_id":"", "conversation_style":"natural",
+            "conversation_delay":2.0}
 
 
 def load_preferences(store):
@@ -44,6 +46,14 @@ def validate_preferences(values):
             options[key] = DEFAULTS[key]
     for key in ("send_with_enter", "show_timestamps", "auto_scroll"):
         options[key] = bool(options[key])
+    options['moderator_enabled']=bool(options['moderator_enabled'])
+    options['moderator_id']=str(options['moderator_id'] or '')
+    if options['conversation_style'] not in {'natural','debate'}:
+        options['conversation_style']='natural'
+    try:
+        options['conversation_delay']=max(.5,min(60,float(options['conversation_delay'])))
+    except (ValueError,TypeError):
+        options['conversation_delay']=2.0
     return options
 
 

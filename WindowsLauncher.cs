@@ -67,7 +67,7 @@ internal static class WindowsLauncher
 
         // Keep the listener executable at a stable path so private-network rules can be reused.
         string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ModelRoom", "runtime");
+            "ModelRoom-Beta", "runtime");
         Directory.CreateDirectory(cache);
         string runtime = Path.Combine(cache, fingerprint);
         string ready = Path.Combine(runtime, ".ready");

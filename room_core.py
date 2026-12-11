@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from room_platform import child_environment, find_program
 from room_personality import personality_instruction
+from room_version import RELEASE_CHANNEL
 from uuid import uuid4
 
 
@@ -82,10 +83,10 @@ def data_dir() -> Path:
     if override := os.environ.get("MODELROOM_DATA_DIR"):
         return Path(override).expanduser()
     if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "ModelRoom"
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / ("ModelRoom-Beta" if RELEASE_CHANNEL == 'beta' else "ModelRoom")
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "ModelRoom"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "modelroom"
+        return Path.home() / "Library" / "Application Support" / ("ModelRoom-Beta" if RELEASE_CHANNEL == 'beta' else "ModelRoom")
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / ("modelroom-beta" if RELEASE_CHANNEL == 'beta' else "modelroom")
 
 
 class RoomStore:
@@ -324,7 +325,7 @@ def ask_deepseek(text: str, context: str, *, model: str = DEEPSEEK_MODEL, thinki
 
 
 def chat_completion(text: str, context: str, *, endpoint: str, speaker: str, profile_id: str,
-                    model: str, key: str, options: dict, thinking: str, personality: str = "") -> DeepSeekReply:
+                    model: str, key: str, options: dict, thinking: str, personality: str = "", request_timeout: float = 55, images=()) -> DeepSeekReply:
     payload = {
         "model": model,
         "messages": [
@@ -337,8 +338,11 @@ def chat_completion(text: str, context: str, *, endpoint: str, speaker: str, pro
         "stream": False,
         **options,
     }
+    if images:
+        original=payload['messages'][-1]['content']
+        payload['messages'][-1]['content']=[{'type':'text','text':original}]+[{'type':'image_url','image_url':{'url':'data:'+image['mime']+';base64,'+image['data']}} for image in images]
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    completion, status, request_id, elapsed = http_json(endpoint, headers, payload, label=speaker + " API")
+    completion, status, request_id, elapsed = http_json(endpoint, headers, payload, label=speaker + " API",timeout=request_timeout)
     try:
         choice = completion["choices"][0]
         answer = choice["message"]["content"]

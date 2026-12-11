@@ -7,11 +7,11 @@ from tkinter import font as tkfont, ttk
 from room_locale import tr
 
 SURFACE = "#ffffff"
-BACKGROUND = "#f4f6fb"
-SIDEBAR = "#f8f9fd"
-INK = "#202c45"
-MUTED = "#67758c"
-LINE = "#e4e9f2"
+BACKGROUND = "#f6f8fc"
+SIDEBAR = "#f0f3f8"
+INK = "#182337"
+MUTED = "#6a7689"
+LINE = "#e2e8f0"
 ACCENT = "#5262d5"
 ACCENT_PALE = "#edf0ff"
 GREEN = "#16806b"
@@ -29,14 +29,14 @@ def blend(first, second, amount):
 
 
 def configure_palette(options):
-    colors = dict(SURFACE="#ffffff", BACKGROUND="#f4f6fb", SIDEBAR="#f8f9fd", INK="#202c45",
-                  MUTED="#67758c", LINE="#e4e9f2", SOFT="#f1f4fa", DISABLED="#f3f5f9", DISABLED_INK="#9aa5b7")
+    colors = dict(SURFACE="#ffffff", BACKGROUND="#f6f8fc", SIDEBAR="#f0f3f8", INK="#182337",
+                  MUTED="#6a7689", LINE="#e2e8f0", SOFT="#f1f4fa", DISABLED="#f3f5f9", DISABLED_INK="#9aa5b7")
     if options["mode"] == "dark":
-        colors.update(SURFACE="#192233", BACKGROUND="#101725", SIDEBAR="#141c2b", INK="#edf1f8",
-                      MUTED="#a9b6ca", LINE="#354158", SOFT="#243047", DISABLED="#202a3c", DISABLED_INK="#72809a")
+        colors.update(SURFACE="#1a2332", BACKGROUND="#101722", SIDEBAR="#141d2a", INK="#edf2f8",
+                      MUTED="#a3afbf", LINE="#344256", SOFT="#263247", DISABLED="#233042", DISABLED_INK="#738198")
     colors["ACCENT"] = options["accent"]
-    colors["ACCENT_PALE"] = blend(colors["SURFACE"], colors["ACCENT"], .18)
-    colors["HOVER"] = blend(colors["SURFACE"], colors["ACCENT"], .28)
+    colors["ACCENT_PALE"] = blend(colors["SURFACE"], colors["ACCENT"], .12)
+    colors["HOVER"] = blend(colors["SURFACE"], colors["ACCENT"], .18)
     for name in ("room_style", "model_room", "__main__", "room_settings", "room_members", "room_lan_ui", "room_settings_hub"):
         if module := sys.modules.get(name):
             for key, value in colors.items():
@@ -48,6 +48,9 @@ def configure_palette(options):
 def setup_theme(root):
     """Apply the same spacing and colors to the settings and member dialogs."""
     root.option_add("*Font", (FONT, 10))
+    root.option_add("*Text.background", BACKGROUND)
+    root.option_add("*Text.foreground", INK)
+    root.option_add("*Text.insertBackground", ACCENT)
     root.option_add("*Listbox.background", BACKGROUND)
     root.option_add("*Listbox.foreground", INK)
     root.option_add("*Listbox.selectBackground", ACCENT_PALE)
@@ -57,12 +60,12 @@ def setup_theme(root):
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure(".", font=(FONT, 10), background=SURFACE, foreground=INK)
-    style.configure("TButton", padding=(12, 8), relief="flat", background=ACCENT_PALE,
-                    foreground=ACCENT, borderwidth=0, focusthickness=1, focuscolor=ACCENT)
+    style.configure("TButton", padding=(12, 8), relief="flat", background=BACKGROUND,
+                    foreground=INK, borderwidth=0, focusthickness=1, focuscolor=ACCENT)
     style.map("TButton", background=[("active", HOVER), ("disabled", BACKGROUND)],
               foreground=[("disabled", MUTED)])
-    style.configure("Nav.TButton", background=SURFACE, foreground=MUTED, anchor="w", padding=(12, 12))
-    style.configure("SelectedNav.TButton", background=ACCENT_PALE, foreground=INK, anchor="w", padding=(12, 12))
+    style.configure("Nav.TButton", background=SIDEBAR, foreground=MUTED, anchor="w", padding=(14, 9))
+    style.configure("SelectedNav.TButton", background=ACCENT_PALE, foreground=INK, anchor="w", padding=(14, 9))
     style.map("Nav.TButton", background=[("active", HOVER)])
     style.map("SelectedNav.TButton", background=[("active", HOVER)])
     style.configure("TEntry", padding=7, fieldbackground=BACKGROUND, bordercolor=LINE,
@@ -78,7 +81,7 @@ def setup_theme(root):
     style.map("TNotebook.Tab", background=[("selected", ACCENT_PALE)],
               foreground=[("selected", INK)])
     style.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=INK,
-                    bordercolor=LINE, rowheight=30)
+                    bordercolor=LINE, rowheight=34)
     style.map("Treeview", background=[("selected", ACCENT_PALE)], foreground=[("selected", INK)])
     style.configure("Treeview.Heading", background=BACKGROUND, foreground=INK, padding=7)
     style.configure("TCheckbutton", background=SURFACE, foreground=INK)

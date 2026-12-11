@@ -30,9 +30,9 @@ def download(url, digest, path):
 
 
 def desktop(exec_path='ModelRoom'):
-    return ('[Desktop Entry]\nType=Application\nName=Model Room\n'
+    return ('[Desktop Entry]\nType=Application\nName=Model Room Beta\n'
             'Comment=Group chat for people and multiple AI models\n'
-            f'Exec={exec_path}\nIcon=modelroom\nTerminal=false\nCategories=Utility;\n')
+            f'Exec={exec_path}\nIcon=modelroom-beta\nTerminal=false\nCategories=Utility;\n')
 
 
 def build(target):
@@ -53,14 +53,14 @@ def build(target):
                    '--copy-metadata','Pillow','--copy-metadata','cryptography']
         resources = ['translations.json','lan_room.html','licenses','LICENSE','THIRD_PARTY_NOTICES.md',
                      *[p.name for p in ROOT.glob('README*.md')],
-                     *[p.name for p in ROOT.glob('PERSONALITIES*.md')], 'examples', 'packaging']
+                     *[p.name for p in ROOT.glob('PERSONALITIES*.md')], 'examples', 'packaging', 'BETA_NOTES.md', 'TESTING.md']
         for name in resources:
             destination = name if (ROOT/name).is_dir() else '.'
             command += ['--add-data',str(ROOT/name)+os.pathsep+destination]
         if target == 'macos':
             icon.resize((1024,1024)).save(temp/'ModelRoom.icns',format='ICNS')
             command += ['--windowed','--icon',str(temp/'ModelRoom.icns'),
-                        '--osx-bundle-identifier','io.github.martzentec.modelroom']
+                        '--osx-bundle-identifier','io.github.martzentec.modelroom.beta']
         command += [str(ROOT/'model_room.py')]
         run(*command,cwd=ROOT)
         if target == 'linux':
@@ -69,8 +69,8 @@ def build(target):
             appdir = temp/'ModelRoom.AppDir'
             (appdir/'usr/lib').mkdir(parents=True)
             shutil.copytree(temp/'dist/ModelRoom',appdir/'usr/lib/modelroom',symlinks=True)
-            shutil.copy2(temp/'modelroom.png',appdir/'modelroom.png')
-            (appdir/'modelroom.desktop').write_text(desktop())
+            shutil.copy2(temp/'modelroom.png',appdir/'modelroom-beta.png')
+            (appdir/'modelroom-beta.desktop').write_text(desktop())
             apprun = appdir/'AppRun'
             apprun.write_text('#!/bin/sh\nHERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec "$HERE/usr/lib/modelroom/ModelRoom" "$@"\n')
             apprun.chmod(0o755)
@@ -85,36 +85,40 @@ def build(target):
                 release/f'ModelRoom-v{VERSION}-Linux-x86_64.AppImage',env=env)
             deb = temp/'deb'
             (deb/'opt').mkdir(parents=True)
-            shutil.copytree(temp/'dist/ModelRoom',deb/'opt/modelroom',symlinks=True)
+            shutil.copytree(temp/'dist/ModelRoom',deb/'opt/modelroom-beta',symlinks=True)
             (deb/'usr/bin').mkdir(parents=True)
-            launcher = deb/'usr/bin/modelroom'
-            launcher.write_text('#!/bin/sh\nexec /opt/modelroom/ModelRoom "$@"\n')
+            launcher = deb/'usr/bin/modelroom-beta'
+            launcher.write_text('#!/bin/sh\nexec /opt/modelroom-beta/ModelRoom "$@"\n')
             launcher.chmod(0o755)
             (deb/'usr/share/applications').mkdir(parents=True)
-            (deb/'usr/share/applications/modelroom.desktop').write_text(desktop('modelroom'))
+            (deb/'usr/share/applications/modelroom-beta.desktop').write_text(desktop('modelroom-beta'))
             (deb/'usr/share/icons/hicolor/256x256/apps').mkdir(parents=True)
-            shutil.copy2(temp/'modelroom.png',deb/'usr/share/icons/hicolor/256x256/apps/modelroom.png')
-            docs = deb/'usr/share/doc/model-room'
+            shutil.copy2(temp/'modelroom.png',deb/'usr/share/icons/hicolor/256x256/apps/modelroom-beta.png')
+            docs = deb/'usr/share/doc/model-room-beta'
             docs.mkdir(parents=True)
             for name in resources:
                 if (ROOT/name).is_file():
                     shutil.copy2(ROOT/name,docs/name)
             (deb/'DEBIAN').mkdir()
+            deb_version=VERSION.replace('-beta.','~beta.')
             (deb/'DEBIAN/control').write_text(
-                f'Package: model-room\nVersion: {VERSION}\nSection: utils\nPriority: optional\nArchitecture: amd64\n'
+                f'Package: model-room-beta\nVersion: {deb_version}\nSection: utils\nPriority: optional\nArchitecture: amd64\n'
                 'Maintainer: MartZenTec.Co., Ltd\n'
                 'Depends: libc6 (>= 2.35), libx11-6, libxext6, libxrender1, libxft2, libfontconfig1, libxss1, libxcb1, zlib1g\n'
                 'Homepage: https://github.com/MartZenTec-Co-Ltd/Model-Room\n'
                 'Description: Group chat for people and multiple AI models\n'
                 ' Includes Python, Tcl/Tk, Pillow and the application runtime.\n')
-            run('dpkg-deb','--root-owner-group','--build',deb,release/f'model-room_{VERSION}_amd64.deb')
+            run('dpkg-deb','--root-owner-group','--build',deb,release/f'model-room-beta_{deb_version}_amd64.deb')
             arch, minimum = 'x86_64','glibc 2.35; desktop X11 or XWayland'
         else:
             arch = 'arm64' if platform.machine().lower() == 'arm64' else 'x86_64'
             app = temp/'dist/ModelRoom.app'
+            renamed = temp/'dist/ModelRoom Beta.app'
+            app.rename(renamed)
+            app = renamed
             plist = app/'Contents/Info.plist'
             data = plistlib.loads(plist.read_bytes())
-            data.update(CFBundleShortVersionString=VERSION,CFBundleVersion=VERSION,LSMinimumSystemVersion='15.0',
+            data.update(CFBundleShortVersionString=VERSION.split('-')[0],CFBundleVersion='18001',LSMinimumSystemVersion='15.0',
                         NSHighResolutionCapable=True,NSHumanReadableCopyright='MIT · MartZenTec.Co., Ltd')
             plist.write_bytes(plistlib.dumps(data))
             run('codesign','--force','--deep','--sign','-',app)
@@ -123,9 +127,9 @@ def build(target):
                 release/f'ModelRoom-v{VERSION}-macOS-{arch}.zip')
             dmg = temp/'dmg'
             dmg.mkdir()
-            shutil.copytree(app,dmg/'ModelRoom.app',symlinks=True)
+            shutil.copytree(app,dmg/'ModelRoom Beta.app',symlinks=True)
             (dmg/'Applications').symlink_to('/Applications',target_is_directory=True)
-            run('hdiutil','create','-volname','Model Room','-srcfolder',dmg,'-ov','-format','UDZO',
+            run('hdiutil','create','-volname','Model Room Beta','-srcfolder',dmg,'-ov','-format','UDZO',
                 release/f'ModelRoom-v{VERSION}-macOS-{arch}.dmg')
             minimum = 'macOS 15; ad-hoc signed, not Apple notarized'
         import PIL

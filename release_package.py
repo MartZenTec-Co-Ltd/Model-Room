@@ -12,7 +12,7 @@ from room_version import VERSION
 
 def public_files(source):
     root_names = {"LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "CONTRIBUTING.md", "RELEASE_NOTES.md",
-                  ".gitignore", ".gitattributes", "ModelRoom.ico", "translations.json", "lan_room.html", "requirements.txt", "requirements-build.txt"}
+                  ".gitignore", ".gitattributes", "ModelRoom.ico", "translations.json", "lan_room.html", "requirements.txt", "requirements-build.txt", "BETA_NOTES.md", "TESTING.md", "AGENTS.md", "PRIVATE_API.md"}
     for path in sorted(source.iterdir()):
         if path.is_file() and (path.name in root_names or path.suffix in {".py", ".ps1", ".cs"} or path.name.startswith(("README", "PERSONALITIES"))):
             yield path
@@ -50,7 +50,9 @@ def package(source, executable, output):
             archive.write(path,path.name)
         for path in (source/'examples/personalities').glob('*.md'):
             archive.write(path,'examples/personalities/'+path.name)
-        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "RELEASE_NOTES.md"):
+        for path in (source/'examples/agent-skills').glob('*.json'):
+            archive.write(path,'examples/agent-skills/'+path.name)
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "RELEASE_NOTES.md", "BETA_NOTES.md", "TESTING.md", "PRIVATE_API.md"):
             archive.write(source/name, name)
         for path in (source/"licenses").rglob("*"):
             if path.is_file():

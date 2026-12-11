@@ -54,7 +54,7 @@ def run():
             app.open_settings()
             app.settings_window.window.attributes("-alpha", 0)
             root.update()
-            assert len(app.settings_window.pages)==7
+            assert len(app.settings_window.pages)==8
             assert app.settings_window.avatar_photo is not None
             personality=app.settings_window.personality
             personality.template.set('审阅伙伴')
@@ -66,6 +66,27 @@ def run():
             write_secret(key_file,'offline-selftest-fixture')
             assert read_secret(key_file)=='offline-selftest-fixture'
             assert VERSION in root.title()
+            app.settings_window.dismiss()
+            app.open_agent_workbench()
+            if not app.agent_window.embedded: app.agent_window.window.attributes('-alpha',0)
+            root.update()
+            assert len(app.agent_window.skills)>=2
+            assert app.agent_window.embedded and len(app.agent_window.skills)>=8
+            assert set(app.shell.pages)=={'chat','agent','skills','files','history'}
+            from room_task_tools import ToolBroker,ToolError
+            readonly=ToolBroker(directory,directory/'audit',read_only=True)
+            try: readonly.prepare({'tool':'write_file','arguments':{'path':'must-not-exist.txt','content':'x'}})
+            except ToolError: pass
+            else: raise AssertionError('Plan policy failed')
+            assert not (directory/'must-not-exist.txt').exists()
+            app.agent_window.close()
+            from room_presentation import create_pptx
+            from room_materials import snapshot,reference_text
+            presentation=directory/'sample.pptx'
+            create_pptx(presentation,{'slides':[{'title':'Offline bundled check','bullets':['Editable local document']} ]})
+            item=snapshot(presentation,directory)
+            assert 'Editable local document' in reference_text([item])
+            assert hasattr(app,'work_switch') and not app.interop.server
             assert not errors, "Tk callback failed"
         finally:
             if app is not None:
@@ -75,8 +96,8 @@ def run():
                 store.close()
     return {"ok":True, "version":VERSION, "executable":sys.executable,
             "checks":["bundled application modules", "Tcl/Tk GUI", "Pillow native image libraries",
-                      "full chat wallpaper", "avatar rendering", "seven settings pages",
-                      "personality template and persistence", "encrypted credential roundtrip", "no model requests"]}
+                      "full chat wallpaper", "avatar rendering", "eight settings pages",
+                      "personality template and persistence", "encrypted credential roundtrip", "embedded workspace and eight native Skills", "Plan policy blocks writes", "composer work sliders and attachments", "editable PPTX generation and extraction", "private API off by default", "no model requests"]}
 
 
 def main():

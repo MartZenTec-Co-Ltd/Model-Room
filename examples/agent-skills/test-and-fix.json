@@ -1,0 +1,9 @@
+{
+  "name": "test-and-fix",
+  "instructions": "Use small approved edits. Request exact test commands, inspect their exit codes, and report limitations.",
+  "tools": [
+    "read_file",
+    "write_file",
+    "run_command"
+  ]
+}

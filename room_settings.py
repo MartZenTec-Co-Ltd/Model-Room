@@ -121,9 +121,9 @@ class ConnectionWindow:
         tabs.add(cli, text=tr("本机 Codex"))
         agents = ttk.Frame(tabs, padding=12)
         tabs.add(agents, text=tr("本机 Agent"))
-        ttk.Label(agents, text=tr("自动检测 Codex、Claude Code 和 DeepSeek Harness。找到程序不代表已经登录或有可用额度。"),
+        ttk.Label(agents, text=tr("检测 Codex、Claude Code、DSH、CodeBuddy CLI、WorkBuddy 和豆包。桌面程序与可调用 CLI 分开显示。"),
                   wraplength=520, foreground=MUTED, justify="left").pack(anchor="w", pady=(0, 12))
-        self.agent_tree = ttk.Treeview(agents, columns=("agent", "status"), show="headings", height=4, selectmode="browse")
+        self.agent_tree = ttk.Treeview(agents, columns=("agent", "status"), show="headings", height=6, selectmode="browse")
         self.agent_tree.heading("agent", text=tr("本机 Agent")); self.agent_tree.heading("status", text=tr("检测状态"))
         self.agent_tree.column("agent", width=180); self.agent_tree.column("status", width=230)
         self.agent_tree.pack(fill="x")
@@ -134,7 +134,8 @@ class ConnectionWindow:
         self.draw_agents()
         self.actions(agents, ("自动检测本机 Agent", self.scan_agents), ("选择程序", self.choose_agent),
                      ("检测版本", self.check_agent_version))
-        self.actions(agents, ("保存本机连接", self.connect_agent))
+        self.actions(agents, ("手动添加 / 编辑 Agent", self.manual_agent), ("保存本机连接", self.connect_agent))
+        self.actions(agents,('打开客户端',self.open_agent_desktop))
         ttk.Label(agents, text=tr("保存后到群成员管理中添加席位。Codex 可直接加入本群。Harness 使用 headless 只读模式，可能需要单独配置 API Key。"),
                   wraplength=520, foreground=MUTED, justify="left").pack(anchor="w", pady=12)
 
@@ -229,9 +230,13 @@ class ConnectionWindow:
         self.window.update_idletasks()
         self.canvas.yview_moveto(draft["position"])
 
+    def manual_agent(self):
+        from room_agent_editor import open_editor
+        return open_editor(self)
+
     def draw_agents(self):
         self.agent_tree.delete(*self.agent_tree.get_children())
-        for agent in self.agent_results:
+        for agent in sorted(self.agent_results,key=lambda a:({'codex':0,'claude':1,'dsh':2,'codebuddy':3,'workbuddy':4,'doubao':5}.get(a.kind,9),a.name)):
             self.agent_tree.insert("", "end", iid=agent.kind, values=(agent.name, tr(agent.status)))
 
     def pick_agent(self, _event=None):
@@ -271,12 +276,25 @@ class ConnectionWindow:
         if agent := self.selected_agent():
             self.run(lambda: agent_version(agent))
 
+    def open_agent_desktop(self):
+        import subprocess
+        agent=self.selected_agent()
+        if not agent or agent.kind not in {'workbuddy','doubao'} or not agent.path:
+            self.status('请选择找到的 WorkBuddy 或豆包桌面程序。'); return
+        try:
+            if sys.platform=='darwin': subprocess.Popen(['open',agent.path])
+            else: subprocess.Popen([agent.path])
+        except OSError: self.status('无法打开所选桌面客户端。')
+
     def connect_agent(self):
         if self.busy or self.room.running:
             return
         agent = self.selected_agent()
         if not agent or not agent.path:
             self.status("请先检测或选择程序路径。")
+            return
+        if agent.kind in {'workbuddy','doubao'}:
+            self.status('桌面客户端已检测。群聊请配置官方 CLI 或 API；可使用打开客户端按钮。')
             return
         if agent.kind == "codex":
             if __import__("os").name == "nt" and not agent.path.lower().endswith(".exe"):
@@ -298,7 +316,7 @@ class ConnectionWindow:
         if not launcher(agent.kind, agent.path)[0]:
             self.status("无法解析此程序。npm 包装器需要对应的本机包和 Node.js。")
             return
-        transport = "claude-cli" if agent.kind == "claude" else "dsh-cli"
+        transport = {'claude':'claude-cli','dsh':'dsh-cli','codebuddy':'codebuddy-cli'}[agent.kind]
         existing = next((row for row in self.room.profiles if row.transport == transport and row.base == agent.path), None)
         if existing:
             self.show_profile(existing)
@@ -350,7 +368,7 @@ class ConnectionWindow:
     def update_transport(self):
         transport = FORMATS[self.transport.get()]
         self.key.configure(state="normal")
-        if transport == "claude-cli":
+        if transport in {"claude-cli",'codebuddy-cli','llama-cpp','custom-cli'}:
             self.key.delete(0, "end")
             self.key.configure(state="disabled")
         self.workspace_entry.configure(state="normal" if transport == "anthropic" else "disabled")
@@ -410,7 +428,7 @@ class ConnectionWindow:
     def snapshot(self):
         name = self.name.get().strip()
         transport = FORMATS[self.transport.get()]
-        base = self.address.get().strip() if transport in {"claude-cli", "dsh-cli"} else api_base(
+        base = self.address.get().strip() if transport in {"claude-cli", "dsh-cli",'codebuddy-cli','llama-cpp','custom-cli'} else api_base(
             self.address.get(), ("/chat/completions", "/models", "/messages"))
         if not name or len(name) > 28 or "@" in name or name.casefold() in {
             "codex", "两位", "all", "你", "系统", "联网搜索",
@@ -423,7 +441,7 @@ class ConnectionWindow:
         if workspace and (not workspace.startswith("wrkspc_") or not all(c.isalnum() or c == "_" for c in workspace)):
             raise ReplyError("Claude 工作区 ID 应为控制台提供的 wrkspc_ 开头的 ID。")
         return Profile(self.current.id, name, base, self.model.get().strip(), PROTOCOLS[self.protocol.get()],
-                       THINKING[self.thinking.get()], models, transport, workspace), self.key.get().strip()
+                       THINKING[self.thinking.get()], models, transport, workspace, self.current.cli_config if transport=="custom-cli" else ""), self.key.get().strip()
 
     def read_models(self, auto_save=False):
         try:
@@ -478,7 +496,8 @@ class ConnectionWindow:
 
         def check():
             reply = ask_profile(profile, f"Reply with exactly this verification code: {nonce}", "[]", key or None,
-                                claude_client=self.room.claude, harness_client=self.room.harness)
+                                claude_client=self.room.claude, harness_client=self.room.harness,
+                                llama_client=self.room.local_models,buddy_client=self.room.buddy,custom_client=self.room.custom_agent)
             verdict = "校验码匹配" if reply.body == nonce else "已返回，校验码不同"
             return f"{verdict} · 发出 {nonce} · 收到 {reply.body[:90]}\n{self.describe_call(reply.details)}"
 

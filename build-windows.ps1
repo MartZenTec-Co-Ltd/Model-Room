@@ -12,7 +12,8 @@ if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
     throw 'The Windows .NET Framework x64 compiler was not found.'
 }
 New-Item -ItemType Directory -Path $BuildDir,$OutputDir -Force | Out-Null
-$releaseVersion = (& $Python -B (Join-Path $PSScriptRoot 'room_version.py') | Out-String).Trim()
+$releaseVersion = (& $Python -B (Join-Path $PSScriptRoot 'room_version.py') --windows | Out-String).Trim()
+$displayVersion = (& $Python -B (Join-Path $PSScriptRoot 'room_version.py') | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $releaseVersion -notmatch '^\d+\.\d+(\.\d+){0,2}$') {
     throw 'Invalid application version.'
 }
@@ -26,7 +27,7 @@ using System.Reflection;
 [assembly: AssemblyDescription("Multi-model group chat for Windows")]
 [assembly: AssemblyVersion("$assemblyVersion")]
 [assembly: AssemblyFileVersion("$assemblyVersion")]
-[assembly: AssemblyInformationalVersion("$releaseVersion")]
+[assembly: AssemblyInformationalVersion("$displayVersion")]
 "@ | Set-Content -LiteralPath $metadata -Encoding UTF8
 $payload = Join-Path $BuildDir 'runtime.zip'
 & $Python -B (Join-Path $PSScriptRoot 'build_payload.py') $payload

@@ -34,7 +34,7 @@ with TemporaryDirectory(dir=WORK) as directory:
             app.open_settings()
             settings=app.settings_window
             assert not any(w.winfo_class()=='TCheckbutton' for w in descendants(settings.window))
-            assert sum(isinstance(w,ToggleSwitch) for w in descendants(settings.window))==5
+            assert sum(isinstance(w,ToggleSwitch) for w in descendants(settings.window))==7
             for size in ('840x560','940x760'):
                 settings.window.geometry(size)
                 for page in settings.pages:
@@ -124,4 +124,4 @@ with TemporaryDirectory(dir=WORK) as directory:
     assert load_preferences(store)['accent']=='#23568a'
     assert not errors, errors
     app.close()
-print('PASS: all 5 languages × 2 themes × 2 sizes × 7 settings pages; right-aligned fixed footer; Boolean switches; Apply retains dialog and connection drafts; OK/Cancel; invalid input and save failure; no stale callbacks.')
+print('PASS: all 5 languages × 2 themes × 2 sizes × 8 settings pages; right-aligned fixed footer; Boolean switches; Apply retains dialog and connection drafts; OK/Cancel; invalid input and save failure; no stale callbacks.')

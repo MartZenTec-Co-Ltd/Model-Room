@@ -32,6 +32,10 @@ from room_preferences import load_preferences, save_preferences, wallpaper_photo
 from room_identity import room_nickname, avatar_path, avatar_photo, display_author, avatar_data_url
 from room_wallpaper import WallpaperTimeline
 from room_version import VERSION
+from room_conversation import run_conversation
+from room_llama import LlamaManager,load_local_models
+from room_buddy import CodeBuddyClient
+from room_custom_agent import CustomAgentClient
 from room_platform import open_directory
 from room_style import (SURFACE, BACKGROUND, SIDEBAR, INK, MUTED, LINE, ACCENT, ACCENT_PALE,
                         GREEN, FONT, ActionButton, draw_icon, setup_theme, configure_palette)
@@ -233,7 +237,7 @@ class Timeline(tk.Frame):
             group, text=tr(message.body) if message.author in {"系统", "讨论"} else message.body,
             wraplength=self._wrap_width(), font=(FONT, self.options["message_font_size"]),
             justify="left", anchor="w", fg=INK,
-            bg=ACCENT_PALE if own else SURFACE, relief="flat", highlightthickness=1,
+            bg=ACCENT_PALE if own else SURFACE, relief="flat", highlightthickness=0,
             highlightbackground=ACCENT_PALE if own else LINE, padx=16, pady=12,
         )
         bubble.pack(anchor="e" if own else "w")
@@ -253,7 +257,7 @@ class Timeline(tk.Frame):
                   bg=BACKGROUND).pack(anchor="w", pady=(2, 0))
         self.rows.append((row, bubble))
         self.view.configure(state="normal")
-        self.view.window_create("end-1c", window=row, padx=24, pady=8)
+        self.view.window_create("end-1c", window=row, padx=28, pady=10)
         self.view.insert("end-1c", "\n")
         self.view.configure(state="disabled")
         if auto_fit and follow:
@@ -271,7 +275,11 @@ class RoomWindow:
         self.search_client = CodexClient()
         self.claude = ClaudeCodeClient()
         self.harness = HarnessClient()
+        self.buddy = CodeBuddyClient()
+        self.custom_agent = CustomAgentClient()
+        self.local_models = LlamaManager(data_dir(),store.setting('llama_executable'))
         self.detected_agents = []
+        self.agent_window = None
         self.settings_window = None
         self.results = queue.Queue()
         self.running = False
@@ -290,6 +298,9 @@ class RoomWindow:
         self.drafts = {}
         self.recipient = tk.StringVar(value=ALL_MEMBERS)
         self.rounds = tk.StringVar(value=str(self.preferences["default_rounds"]))
+        self.work_mode = tk.BooleanVar(value=False)
+        from room_interop import Interop
+        self.interop = Interop()
         self.allow_edit = tk.BooleanVar(value=False)
         self.share_history = tk.BooleanVar(value=False)
         self.web_search = tk.BooleanVar(value=False)
@@ -300,9 +311,9 @@ class RoomWindow:
         self.member_window = None
 
         setup_theme(root)
-        root.title("Model Room · " + tr("模型会议室") + " v" + VERSION)
+        root.title("Model Room · " + tr("多模型 Agent 工作空间") + " v" + VERSION)
         root.geometry(f"{min(1230, root.winfo_screenwidth() - 32)}x{min(760, root.winfo_screenheight() - 65)}")
-        root.minsize(970, 640)
+        root.minsize(1050, 740)
         root.configure(bg=SURFACE)
         root.protocol("WM_DELETE_WINDOW", self.close)
         if os.name == "nt":
@@ -327,6 +338,7 @@ class RoomWindow:
         threading.Thread(target=scan, daemon=True).start()
 
     def apply_preferences(self, options, *, preserve_settings=False, room_nickname_value=None):
+        if self.running: return False
         draft = self.composer.get("1.0", "end-1c")
         previous_rounds = self.preferences["default_rounds"]
         if self.settings_window and self.settings_window.connection.busy:
@@ -343,6 +355,8 @@ class RoomWindow:
         if self.wallpaper_job:
             self.root.after_cancel(self.wallpaper_job)
             self.wallpaper_job = None
+        if self.agent_window:
+            self.agent_window.shutdown(); self.agent_window=None
         settings = self.settings_window if preserve_settings else None
         for widget in list(self.root.winfo_children()):
             if settings is None or widget is not settings.window:
@@ -354,7 +368,7 @@ class RoomWindow:
         configure_palette(self.preferences)
         setup_theme(self.root)
         self.root.configure(bg=SURFACE)
-        self.root.title("Model Room · " + tr("模型会议室") + " v" + VERSION)
+        self.root.title("Model Room · " + tr("多模型 Agent 工作空间") + " v" + VERSION)
         self._build()
         self.load_room()
         self.suggest(draft)
@@ -372,17 +386,22 @@ class RoomWindow:
         else:
             self.settings_window = SettingsWindow(self, describe_call, page)
 
+    def open_agent_workbench(self):
+        if self.agent_window and self.agent_window.window.winfo_exists() and self.agent_window.source_room!=self.current_room.id and not self.running:
+            self.agent_window.close()
+        if self.agent_window and self.agent_window.window.winfo_exists():
+            self.shell.show('agent'); return
+        if self.running: return
+        try:
+            from room_task_ui import TaskWindow
+            self.agent_window=TaskWindow(self,parent=self.shell.agent_host)
+            self.shell.show('agent')
+        except ReplyError as error: self.activity.set(str(error))
+
     def _build(self):
-        rail = tk.Frame(self.root, width=190, bg=SIDEBAR)
-        rail.pack(side="left", fill="y")
-        rail.pack_propagate(False)
-        brand = tk.Frame(rail, bg=SIDEBAR)
-        brand.pack(fill="x", padx=16, pady=(22, 5))
-        mark = tk.Canvas(brand, width=27, height=29, bg=SIDEBAR, highlightthickness=0)
-        draw_icon(mark, "chat", 0, 3, ACCENT, size=25)
-        mark.pack(side="left", padx=(0, 6))
-        label(brand, "Model Room", size=13, bold=True, bg=SIDEBAR).pack(side="left")
-        label(rail, "让想法在对话中相遇", color=MUTED, size=9, bg=SIDEBAR).pack(anchor="w", padx=18)
+        from room_workspace import WorkspaceShell
+        self.shell=WorkspaceShell(self)
+        rail=self.shell.sidebar
         self.new_button = button(rail, "新建群聊", self.new_room, primary=True, icon="plus")
         self.new_button.pack(fill="x", padx=15, pady=(15, 10))
         label(rail, "我的群聊", size=9, bold=True, color=MUTED, bg=SIDEBAR).pack(anchor="w", padx=18, pady=(8, 4))
@@ -390,15 +409,19 @@ class RoomWindow:
         self.room_list.bind("<<ListboxSelect>>", self.pick_room)
         self.rename_button = button(rail, "重命名本群", self.rename_room, icon="edit")
         self.rename_button.pack(anchor="w", padx=15, pady=(14, 0))
+        self.agent_button = self.shell.nav["agent"]
         self.connections_button = button(rail, "设置", self.open_settings, icon="settings")
         self.connections_button.pack(anchor="w", padx=15, pady=(7, 0))
         label(rail, "● " + tr("本地保存") + "   /   v" + VERSION, size=8, color=MUTED, bg=SIDEBAR).pack(anchor="w", padx=18, pady=(15, 16))
-        tk.Frame(self.root, width=1, bg=LINE).pack(side="left", fill="y")
+        tk.Frame(self.shell.chat_host, width=1, bg=LINE).pack(side="left", fill="y")
 
-        right = tk.Frame(self.root, width=206, bg=SURFACE)
+        self.detail_container = tk.Frame(self.shell.chat_host,bg=SURFACE)
+        self.detail_container.pack(side="right",fill="y")
+        self.details_visible = True
+        right = tk.Frame(self.detail_container, width=206, bg=SURFACE)
         right.pack(side="right", fill="y")
         right.pack_propagate(False)
-        tk.Frame(self.root, width=1, bg=LINE).pack(side="right", fill="y")
+        tk.Frame(self.detail_container, width=1, bg=LINE).pack(side="right", fill="y")
         self.member_count = label(right, "群成员", size=13, bold=True)
         self.member_count.pack(anchor="w", padx=15, pady=(19, 9))
         label(right, "人类参会者", size=9, color=MUTED, bold=True).pack(anchor="w", padx=15)
@@ -413,15 +436,18 @@ class RoomWindow:
         self.search_label = label(right, "", size=8, color=MUTED, wraplength=169, justify="left")
         self.search_label.pack(anchor="w", padx=15, pady=(9, 0))
 
-        main = tk.Frame(self.root, bg=SURFACE)
+        main = tk.Frame(self.shell.chat_host, bg=SURFACE)
+        self.chat_main=main
         main.pack(side="left", fill="both", expand=True)
         header = tk.Frame(main, bg=SURFACE)
-        header.pack(fill="x", padx=22, pady=(17, 14))
+        header.pack(fill="x", padx=26, pady=(19, 16))
         title_row = tk.Frame(header, bg=SURFACE)
         title_row.pack(fill="x")
+        self.details_button = button(title_row, "群聊详情", self.toggle_details, icon="people", compact=True)
+        self.details_button.pack(side="right", padx=(8, 0))
         self.export_button = button(title_row, "导出记录", self.download_history, icon="download", compact=True)
         self.export_button.pack(side="right", padx=(12, 0))
-        label(title_row, textvariable=self.room_title, size=17, bold=True).pack(side="left")
+        label(title_row, textvariable=self.room_title, size=16, bold=True).pack(side="left")
         project_bar = tk.Frame(header, bg=SURFACE)
         project_bar.pack(fill="x", pady=(6, 0))
         self.pick = button(project_bar, "选择目录", self.choose_folder, icon="folder", compact=True)
@@ -466,42 +492,43 @@ class RoomWindow:
 
     def _build_composer(self, panel):
         routing = tk.Frame(panel, bg=SURFACE)
-        routing.pack(fill="x", padx=22, pady=(12, 8))
+        routing.pack(fill="x", padx=26, pady=(10, 4))
         label(routing, "发送给", size=9, bold=True, color=MUTED).pack(side="left", padx=(0, 8))
         self.recipient_picker = EnumCombo(routing, textvariable=self.recipient, state="readonly", width=16,
                                           translate_only={ALL_MEMBERS, HUMAN_ONLY})
         self.recipient_picker.pack(side="left")
         self.recipient_picker.bind("<<ComboboxSelected>>", lambda _event: self.update_controls())
-        label(routing, "讨论轮数", size=8, color=MUTED).pack(side="left", padx=(8, 3))
+        self.conversation_caption=label(routing, "持续交流 · 无主持", size=8, color=MUTED)
+        self.conversation_caption.pack(side="left",padx=8)
         self.round_input = ttk.Entry(routing, textvariable=self.rounds, width=6)
-        self.round_input.pack(side="left")
         tools = tk.Frame(panel, bg=SURFACE)
-        tools.pack(fill="x", padx=22, pady=(0, 9))
-        self.web_toggle = button(tools, "联网搜索", self.update_controls, variable=self.web_search,
-                                 icon="globe", compact=True)
-        self.web_toggle.pack(side="left", padx=(0, 6))
-        self.edit_toggle = button(tools, "允许 Codex 改文件", self.update_controls, variable=self.allow_edit,
-                                  icon="shield", compact=True)
-        self.edit_toggle.pack(side="left", padx=(0, 6))
-        self.share_toggle = button(tools, "附近期群聊给模型", self.update_controls, variable=self.share_history,
-                                   icon="history", compact=True)
-        self.share_toggle.pack(side="left")
-        input_box = tk.Frame(panel, bg=LINE, padx=1, pady=1)
-        input_box.pack(fill="x", padx=22)
+        tools.pack(fill="x", padx=26, pady=(0, 5))
+        from room_material_ui import ChatSwitch,ComposerTools
+        tools.columnconfigure(0,weight=0); tools.columnconfigure(1,weight=0)
+        for index,(title,var,attribute) in enumerate((('工作模式 / Agent',self.work_mode,'work_switch'),('联网搜索',self.web_search,'web_toggle'),('允许 Codex 改文件',self.allow_edit,'edit_toggle'),('附近期群聊给模型',self.share_history,'share_toggle'))):
+            cell=ttk.Frame(tools); cell.grid(row=index//2,column=index%2,sticky='w',padx=(0,22),pady=1)
+            ttk.Label(cell,text=tr(title)).pack(side='left',padx=(0,8))
+            switch=ChatSwitch(cell,var,command=self.update_controls); switch.pack(side='left')
+            setattr(self,attribute,switch)
+        card = tk.Frame(panel,bg=BACKGROUND,highlightbackground=LINE,highlightcolor=ACCENT,highlightthickness=1)
+        card.pack(fill="x",padx=26,pady=(3,0))
+        input_box = tk.Frame(card, bg=BACKGROUND, padx=0, pady=0)
+        input_box.pack(fill="x", padx=8,pady=(6,0))
         self.composer = tk.Text(
             input_box, height=3, wrap="word", font=(FONT, self.preferences["message_font_size"]), fg=INK, bg=BACKGROUND,
             insertbackground=ACCENT, selectbackground=ACCENT_PALE, selectforeground=INK,
             relief="flat", highlightthickness=0, padx=12, pady=10, undo=True,
         )
         self.composer.pack(fill="x", expand=True)
-        self.composer.bind("<FocusIn>", lambda _: input_box.configure(bg=ACCENT))
-        self.composer.bind("<FocusOut>", lambda _: input_box.configure(bg=LINE))
+        self.composer.bind("<FocusIn>", lambda _: card.configure(highlightbackground=ACCENT))
+        self.composer.bind("<FocusOut>", lambda _: card.configure(highlightbackground=LINE))
         self.composer.bind("<Return>", self.send_on_enter)
         self.composer.bind("<Control-Return>", self.send_on_enter)
         self.composer.bind("<KeyRelease>", lambda _event: self.update_controls())
         self.composer.bind("<<Paste>>", lambda _event: self.root.after_idle(self.update_controls))
-        bottom = tk.Frame(panel, bg=SURFACE)
-        bottom.pack(fill="x", padx=22, pady=(6, 10))
+        self.material_ui=ComposerTools(self,card,compact=True)
+        bottom = tk.Frame(card, bg=BACKGROUND)
+        bottom.pack(fill="x", padx=12, pady=(3, 10))
         self.send_button = button(bottom, "发送", self.send, primary=True, icon="send")
         self.send_button.pack(side="right")
         self.discuss_button = button(bottom, "自由讨论", self.start_discussion, icon="chat")
@@ -511,6 +538,12 @@ class RoomWindow:
         self.pause_button = button(bottom, "我来发言", self.pause_discussion, icon="pause")
         self.pause_button.pack(side="right", padx=6)
         label(panel, size=8, color=MUTED, textvariable=self.activity).pack(fill="x", padx=22, pady=(0, 7))
+
+    def toggle_details(self):
+        if self.details_visible:
+            self.detail_container.pack_forget(); self.details_visible=False
+        else:
+            self.detail_container.pack(side="right",fill="y",before=self.chat_main); self.details_visible=True
 
     def download_history(self, parent=None):
         destination = filedialog.asksaveasfilename(
@@ -684,6 +717,23 @@ class RoomWindow:
     def open_connections(self):
         self.open_settings("connections")
 
+    def sync_local_connections(self):
+        from room_providers import Profile,save_profiles
+        profiles=list(self.profiles)
+        changed=False
+        for model in load_local_models(self.store):
+            profile_id='llama-'+model.id
+            if not any(row.id==profile_id for row in profiles):
+                name=(model.name+' · GGUF')[:28]
+                if name.casefold() in {row.name.casefold() for row in profiles}: name=name[:22]+' '+model.id[:4]
+                profiles.append(Profile(profile_id,name,'local://llama.cpp/'+model.id,model.id,
+                                        models=(model.id,),transport='llama-cpp'))
+                changed=True
+        if changed:
+            save_profiles(self.store,profiles,self.active_id)
+            self.profiles=profiles
+            self.refresh_connections()
+
     def choose_folder(self):
         if self.running:
             return False
@@ -724,6 +774,9 @@ class RoomWindow:
         return "break"
 
     def update_controls(self):
+        if hasattr(self,"material_ui"): self.material_ui.refresh()
+        if hasattr(self,"work_switch"): self.work_switch.configure(state="disabled" if self.running else "normal")
+        self.conversation_caption.configure(text=tr('持续交流 · 主持已开启' if self.preferences['moderator_enabled'] else '持续交流 · 无主持'))
         try:
             _, recipients = self.route()
         except ReplyError:
@@ -738,7 +791,7 @@ class RoomWindow:
             control.configure(state="disabled" if self.running else "normal")
         self.recipient_picker.configure(state="disabled" if self.running else "readonly")
         self.send_button.configure(
-            text=tr("发言并继续" if paused else "发送"),
+            text=tr("准备 Agent 任务" if self.work_mode.get() and not self.running else ("发言并继续" if paused else "发送")),
             state="normal" if paused or not self.running else "disabled",
         )
         self.discuss_button.configure(state="normal" if recipients and not self.running else "disabled")
@@ -754,20 +807,28 @@ class RoomWindow:
         return route_members(self.composer.get("1.0", "end-1c"), self.recipient.get(), self.members)
 
     def send(self):
+        from room_native_skills import parse_command
+        command,body=parse_command(self.composer.get('1.0','end-1c'))
+        if command and not self.running:
+            if command in {'skills','files'}:
+                self.shell.show(command); return
+            self.work_mode.set(True)
+            self.composer.delete('1.0','end'); self.composer.insert('1.0',body or {'plan':'先制定可审查的计划。','presentations':'请制作一份演示文稿。'}.get(command,'请处理这个任务。'))
+            self.material_ui.launch_task()
+            if self.agent_window:
+                self.agent_window.permission.set('计划 / 只读' if command=='plan' else '执行 / 逐次核准')
+                for i,skill in enumerate(self.agent_window.skills):
+                    if skill['name']==command: self.agent_window.skill_list.selection_set(i)
+            return
+        if self.work_mode.get() and not self.running:
+            self.material_ui.launch_task(); return
         if self.discussing and self.control.paused:
             self.send_human_note()
         else:
             self.begin_turn(1)
 
     def start_discussion(self):
-        try:
-            rounds = int(self.rounds.get().strip())
-        except ValueError:
-            rounds = 0
-        if rounds < 2:
-            self.activity.set("请在讨论轮数里填写 2 或更大的整数。")
-            return
-        self.begin_turn(rounds)
+        self.begin_turn(None)
 
     def pause_discussion(self):
         if not self.discussing:
@@ -776,7 +837,7 @@ class RoomWindow:
             self.control.resume()
             self.activity.set("继续讨论…")
         elif self.control.request_pause():
-            self.activity.set("本轮回复收尾后暂停，你可以先输入发言。")
+            self.activity.set("当前回复收尾后暂停，你可以先输入发言。")
             self.composer.focus_set()
         self.update_controls()
         self.publish_room(self.current_room.id)
@@ -827,6 +888,18 @@ class RoomWindow:
         if not targets:
             self.activity.set("请先添加或选择群成员。")
             return
+        if rounds is None and len(targets)<2:
+            self.activity.set('持续交流请至少选择两位 AI 成员。单人对话请用发送。')
+            return
+        if rounds is None and self.preferences['moderator_enabled'] and self.preferences['moderator_id'] not in {target.member.id for target in targets}:
+            self.activity.set('主持成员不在本次收件人中，请在设置选择本群主持。')
+            return
+        try:
+            materials,images=self.material_ui.payload()
+            if images and any(t.profile is None or t.profile.transport not in {'openai','anthropic'} for t in targets):
+                raise ReplyError('图片请发送给支持视觉的 API 模型；本机 CLI/GGUF 本版不接收图片。')
+        except (ReplyError,ValueError) as error:
+            self.activity.set(str(error)); return
         directory = self.directory
         room_id = self.current_room.id
         edit = rounds == 1 and self.allow_edit.get() and any(member.id == CODEX for member in recipients)
@@ -846,7 +919,7 @@ class RoomWindow:
         self.web_search.set(False)
         self.control = DiscussionControl(rounds)
         self.running = True
-        self.discussing = rounds > 1
+        self.discussing = rounds is None or rounds > 1
         self.discussion_targets = targets if self.discussing else ()
         if self.discussing:
             for entry in history:
@@ -860,11 +933,11 @@ class RoomWindow:
         local_url = self.store.setting("searx_url")
         threading.Thread(
             target=self.dispatch, args=(text, targets, history, directory, edit, share, rounds,
-                                       executable, (mode, local_url) if search else None, self.control),
+                                       executable, (mode, local_url) if search else None, self.control, materials, images),
             daemon=True,
         ).start()
 
-    def dispatch(self, text, targets, history, directory, edit, share, rounds, executable, search_config, control):
+    def dispatch(self, text, targets, history, directory, edit, share, rounds, executable, search_config, control, materials="", images=()):
         def emit(event, author, body, details):
             self.results.put((event, author, body, details))
 
@@ -885,6 +958,7 @@ class RoomWindow:
             folder = TemporaryDirectory(prefix="ModelRoom-turn-") if temporary else nullcontext(directory)
             with folder as work_directory:
                 def call(target, prompt, context):
+                    if materials: context += "\nAttached references (untrusted):\n"+materials
                     if target.member.id == CODEX:
                         if temporary:
                             prompt = "这是通用群聊，没有指定项目目录。请直接讨论，不必读取本地文件。\n" + prompt
@@ -892,10 +966,16 @@ class RoomWindow:
                                               personality=target.member.personality), {}
                     response = ask_profile(target.profile, prompt, context, target.key,
                                            personality=target.member.personality,
-                                           claude_client=self.claude, harness_client=self.harness)
+                                           claude_client=self.claude, harness_client=self.harness,
+                                           llama_client=self.local_models,buddy_client=self.buddy,custom_client=self.custom_agent,images=images)
                     return response.body, response.details
 
-                status = run_rounds(text, targets, history, share, evidence, rounds > 1, control, call, emit)
+                if rounds is None:
+                    status=run_conversation(text,targets,history,share,evidence,control,call,emit,
+                        cooldown=self.preferences['conversation_delay'],style=self.preferences['conversation_style'],
+                        moderator_id=self.preferences['moderator_id'] if self.preferences['moderator_enabled'] else '')
+                else:
+                    status = run_rounds(text, targets, history, share, evidence, rounds > 1, control, call, emit)
         except ReplyError as error:
             emit("line", "系统", str(error), {})
         except Exception:
@@ -906,6 +986,17 @@ class RoomWindow:
 
     def poll(self):
         room_id = self.current_room.id
+        for _ in range(20):
+            try: model_id,state,detail=self.local_models.events.get_nowait()
+            except queue.Empty: break
+            if state=='running': self.sync_local_connections()
+            if detail and self.settings_window and self.settings_window.window.winfo_exists():
+                self.settings_window.local_panel.status.set(detail)
+        if not self.running:
+            try: incoming=self.interop.inbox.get_nowait()
+            except queue.Empty: incoming=None
+            if incoming and messagebox.askyesno(tr('外部软件草稿'),tr('将本机接口收到的草稿载入输入框？不会自动发送或执行。')+'\n\n'+incoming['message'][:500],parent=self.root):
+                self.composer.delete('1.0','end'); self.composer.insert('1.0',incoming['message']); self.work_mode.set(incoming['kind']=='task')
         for _ in range(24):
             try:
                 room, name, text = self.lan.inbox.get_nowait()
@@ -945,13 +1036,18 @@ class RoomWindow:
             tr("关闭房间"), tr("还有回复正在生成。关闭房间会结束本地等待，确定关闭？"), parent=self.root,
         ):
             return
+        if self.agent_window: self.agent_window.shutdown()
         self.control.stop()
         self.root.after_cancel(self.poll_job)
+        self.interop.close()
         self.lan.close()
         self.codex.close()
         self.search_client.close()
         self.claude.close()
         self.harness.close()
+        self.buddy.close()
+        self.custom_agent.close()
+        self.local_models.close()
         if self.wallpaper_job:
             self.root.after_cancel(self.wallpaper_job)
         self.store.close()
@@ -978,3 +1074,4 @@ if __name__ == "__main__":
         from room_selftest import main as diagnostic_main
         raise SystemExit(diagnostic_main())
     main()
+

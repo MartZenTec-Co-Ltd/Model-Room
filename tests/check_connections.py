@@ -103,7 +103,7 @@ with TemporaryDirectory(dir=WORK) as temporary:
     settings = ConnectionWindow(room, describe_call)
     root.update()
     assert settings.canvas.master.winfo_children()[0].winfo_reqwidth() >= 7, "Scrollbar must be visible"
-    assert len(PRESETS) == 22
+    assert len(PRESETS) == 23
     for preset in PRESETS:
         settings.preset_name.set(preset.name)
         if preset.transport == "codex-cli":
@@ -127,4 +127,4 @@ with TemporaryDirectory(dir=WORK) as temporary:
     assert not errors, errors
     room.close()
     server.shutdown(); server.server_close()
-print("PASS: 22 presets, v0.6 profile migration, no overwrite or key transfer, native Claude model pagination/messages/thinking, CLI stdin/no-shell/tool restrictions, and UI save/reload.")
+print("PASS: 23 presets, v0.6 profile migration, no overwrite or key transfer, native Claude model pagination/messages/thinking, CLI stdin/no-shell/tool restrictions, and UI save/reload.")

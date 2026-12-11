@@ -37,6 +37,7 @@ def write_runtime(target: Path) -> None:
                      "room_agents.py", "room_locale.py", "room_preferences.py", "room_settings_hub.py", "room_controls.py",
                      "room_identity.py", "room_wallpaper.py",
                      "room_version.py", "room_selftest.py", "room_platform.py", "room_personality.py", "room_personality_ui.py",
+                     "room_conversation.py", "room_llama.py", "room_local_ui.py", "room_model_downloads.py", "room_llama_runtime.py", "room_buddy.py", "room_custom_agent.py", "room_agent_editor.py", "room_task_tools.py", "room_task_runner.py", "room_task_ui.py", "room_materials.py", "room_material_ui.py", "room_interop.py", "room_presentation.py", "room_workspace.py", "room_native_skills.py", "room_document.py", "room_desktop.py",
                      "translations.json", "ModelRoom.ico"):
             bundle.write(source / name, "Lib/" + name)
         for path in (source / "licenses").rglob("*"):
@@ -44,6 +45,8 @@ def write_runtime(target: Path) -> None:
                 bundle.write(path, "licenses/" + path.relative_to(source / "licenses").as_posix())
         for path in (source/'examples/personalities').glob('*.md'):
             bundle.write(path,'Lib/examples/personalities/'+path.name)
+        for path in (source/'examples/agent-skills').glob('*.json'):
+            bundle.write(path,'Lib/examples/agent-skills/'+path.name)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             if (source / name).is_file():
                 bundle.write(source / name, name)

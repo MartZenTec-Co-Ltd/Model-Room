@@ -13,7 +13,7 @@ from room_core import DeepSeekReply, ReplyError, codex_path, deepseek_credential
 from room_platform import child_environment, find_program
 from room_personality import personality_instruction
 
-PACKAGES = {"claude": "@anthropic-ai/claude-code", "dsh": "@deepseek-ai/dsh"}
+PACKAGES = {"claude": "@anthropic-ai/claude-code", "dsh": "@deepseek-ai/dsh", "codebuddy":"@tencent-ai/codebuddy-code"}
 
 
 def desktop_harness(path):
@@ -30,7 +30,7 @@ def desktop_harness(path):
     return (), ""
 
 
-def running_harness_paths():
+def running_harness_paths(names=('deepseek harness.exe',)):
     """Read executable metadata only, to find an already running portable desktop build."""
     if os.name != "nt":
         return []
@@ -54,7 +54,7 @@ def running_harness_paths():
             size = wintypes.DWORD(32768)
             buffer = ctypes.create_unicode_buffer(size.value)
             if kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-                if Path(buffer.value).name.lower() == "deepseek harness.exe":
+                if Path(buffer.value).name.lower() in names:
                     paths.add(buffer.value)
         finally:
             kernel.CloseHandle(handle)
@@ -117,13 +117,49 @@ class LocalAgent:
 def detect_agents(codex_override=""):
     codex = codex_path(codex_override) or codex_path()
     result = [LocalAgent("codex", "Codex", codex or "", "已找到程序" if codex else "未安装或未找到")]
-    for kind, name in (("claude", "Claude Code"), ("dsh", "DeepSeek Harness")):
+    for kind, name in (("claude", "Claude Code"), ("dsh", "DeepSeek Harness"),('codebuddy','CodeBuddy CLI')):
         command, path = launcher(kind)
         result.append(LocalAgent(kind, name, path, "已找到程序" if command else "未安装或未找到"))
+    for kind,name in (('workbuddy','WorkBuddy · 桌面'),('doubao','豆包 · 桌面')):
+        path=find_desktop(kind)
+        result.append(LocalAgent(kind,name,path,'已找到桌面程序（CLI/API 需单独配置）' if path else '未安装或未找到'))
     return result
 
 
+def find_desktop(kind):
+    import sys
+    names={'workbuddy':('WorkBuddy.exe','workbuddy.exe'),'doubao':('Doubao.exe','doubao.exe','豆包.exe')}
+    candidates=[]
+    if os.name=='nt':
+        local=Path(os.environ.get('LOCALAPPDATA',Path.home()))
+        programs=Path(os.environ.get('ProgramFiles','C:/Program Files'))
+        for executable in names[kind]:
+            if found:=find_program(executable): candidates.append(Path(found))
+            for parent in (local,local/'Programs',programs,programs/'Tencent'):
+                for folder in (kind,kind.capitalize(),'Tencent/'+kind.capitalize()):
+                    candidates.append(parent/folder/executable)
+        candidates.extend(Path(value) for value in running_harness_paths(tuple(name.lower() for name in names[kind])))
+        import winreg
+        for hive in (winreg.HKEY_CURRENT_USER,winreg.HKEY_LOCAL_MACHINE):
+            for executable in names[kind]:
+                try:
+                    with winreg.OpenKey(hive,'Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\'+executable) as entry:
+                        value,_=winreg.QueryValueEx(entry,'')
+                        candidates.append(Path(str(value).strip('"')))
+                except OSError: pass
+    elif sys.platform=='darwin':
+        for root in (Path('/Applications'),Path.home()/'Applications'):
+            candidates.extend(root/name for name in (('WorkBuddy.app',) if kind=='workbuddy' else ('Doubao.app','DoubaoWork.app','豆包.app')))
+    else:
+        if found:=find_program(kind): candidates.append(Path(found))
+        for root in (Path('/opt'),Path.home()/'.local/share'):
+            candidates.extend((root/kind/kind,root/kind/(kind+'.AppImage')))
+    return next((str(path.resolve()) for path in candidates if path.exists()),'')
+
+
 def agent_version(agent):
+    if agent.kind in {'workbuddy','doubao'}:
+        return '已找到桌面客户端。桌面版本不代表具备群聊调用接口；请配置官方 CLI 或 API。'
     command = (agent.path,) if agent.kind == "codex" else launcher(agent.kind, agent.path)[0]
     if not command:
         raise ReplyError("未找到可调用的本机程序。")

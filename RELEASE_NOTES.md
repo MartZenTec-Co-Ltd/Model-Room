@@ -1,16 +1,7 @@
-# Model Room v1.1
+# Model Room v1.8.0-beta.1 · Windows Agent prerelease
 
-- Windows x64 EXE; Linux x86_64 AppImage and DEB; macOS 15+ arm64 and Intel app/ZIP/DMG.
-- Per-room, per-seat Markdown personality editor in Settings. Direct editing, templates, UTF-8 import/export, Apply/OK/Cancel.
-- Personality reaches API, Codex, Claude Code and Harness requests in ordinary messages and discussions.
-- Three-member offline adapter tests verify peer replies, human interruption, independent personalities and failure isolation. These are fixtures, not claims of paid-provider compatibility testing.
-- Native directory opening, agent PATH discovery, child-process library cleanup, Unix credential storage and Linux/macOS scrolling.
-- Five-language guides and personality documentation. Existing Windows v1.0 data remains compatible.
+Model Room now brings multi-model discussion, nominated summary/execution models and locally approved tools into an Agent workspace. Includes Windows x64 standalone EXE, ten declarative Skills, project context, Word/PPT creation, limited Windows control and local draft-only interoperability. Group chat remains available.
 
-## Platform boundaries
+This is a beta/prerelease, not a claim of unrestricted computer control. Plan mode blocks brokered modifications; approved commands have user privileges and external CLIs maintain their own policies. The legacy ordinary-chat Codex edit switch authorizes workspace writes for that request without per-edit approval. See the README for details.
 
-Linux targets x86_64, glibc 2.35+, X11/XWayland. Native CI builds on Ubuntu 22.04 and runs packaged diagnostics there and in Kali Rolling. Test status is established by the matching GitHub Actions run, not by this list of workflow steps.
-
-macOS targets macOS 15+ with separate Apple Silicon and Intel builds. Ad-hoc signatures are checked, but no Developer ID or Apple notarization is included. Gatekeeper may require a user trust decision. No security system is disabled.
-
-All binaries include Python and GUI/image dependencies. Optional model agents and provider accounts are separate. No API keys, user databases or private photos are bundled. See SHA256SUMS for release file integrity.
+Only Windows x64 binaries are provided for v1.8. Linux/macOS native build scripts are unverified in this version. Model accounts and local weights are separate. Release assets must not contain credentials, personal data, downloaded GGUFs or transcripts.

@@ -16,6 +16,7 @@ from room_settings import ConnectionWindow
 from room_style import SURFACE, BACKGROUND, INK, MUTED, LINE, ACCENT
 from room_platform import open_directory
 from room_personality_ui import PersonalityPanel
+from room_local_ui import LocalModelsPanel
 
 
 class SettingsWindow:
@@ -48,6 +49,11 @@ class SettingsWindow:
         self.send_enter = tk.BooleanVar(value=self.options["send_with_enter"])
         self.timestamps = tk.BooleanVar(value=self.options["show_timestamps"])
         self.auto_scroll = tk.BooleanVar(value=self.options["auto_scroll"])
+        self.moderator=tk.BooleanVar(value=self.options['moderator_enabled'])
+        self.host_choices={member.name:member.id for member in self.room.members}
+        self.host=tk.StringVar(value=next((name for name,mid in self.host_choices.items() if mid==self.options['moderator_id']),''))
+        self.dialogue_style=tk.StringVar(value='观点辩论' if self.options['conversation_style']=='debate' else '自然交流')
+        self.delay=tk.StringVar(value=str(self.options['conversation_delay']))
         self.wallpaper_fit = tk.StringVar(value={"cover":"填充", "contain":"适应", "tile":"平铺"}[self.options["wallpaper_fit"]])
         self.window.rowconfigure(0, weight=1)
         self.window.columnconfigure(0, weight=1)
@@ -62,9 +68,9 @@ class SettingsWindow:
         body.pack(side="left", fill="both", expand=True)
         self.pages, self.navigation, self.scrollers = {}, {}, {}
         for key, title in (("general", "通用"), ("connections", "连接设置"), ("appearance", "界面外观"),
-                           ("personality","AI 性格"), ("chat","聊天与输入"), ("storage","数据与存储"), ("about","关于")):
+                           ("localmodels","本机 GGUF 模型"), ("personality","AI 性格"), ("chat","聊天与输入"), ("storage","数据与存储"), ("about","关于")):
             button = ttk.Button(sidebar, text=tr(title), command=lambda k=key: self.select(k))
-            button.pack(fill="x", pady=5)
+            button.pack(fill="x", pady=2)
             self.navigation[key] = button
             self.pages[key] = ttk.Frame(body)
         self.build_general(self.pages["general"])
@@ -73,6 +79,7 @@ class SettingsWindow:
             self.connection.restore_draft(connection_draft)
         self.build_appearance(self.pages["appearance"])
         self.build_chat(self.pages["chat"])
+        self.local_panel=LocalModelsPanel(self.pages['localmodels'],self.room)
         self.personality = PersonalityPanel(self.pages['personality'],self.room,self._changed)
         self.build_storage(self.pages["storage"])
         self.build_about(self.pages["about"])
@@ -92,7 +99,8 @@ class SettingsWindow:
             button.pack(side="left", padx=(8, 0))
         self.footer.bind("<Configure>", lambda e: self.footer_note.configure(wraplength=max(120, e.width-actions.winfo_reqwidth()-64)))
         for var in (self.language, self.mode, self.accent, self.opacity, self.auto, self.nickname,self.room_nickname,
-                    self.chat_font,self.default_rounds,self.send_enter,self.timestamps,self.auto_scroll,self.wallpaper_fit):
+                    self.chat_font,self.default_rounds,self.send_enter,self.timestamps,self.auto_scroll,self.wallpaper_fit,
+                    self.moderator,self.host,self.dialogue_style,self.delay):
             self.traces.append((var, var.trace_add("write", self._changed)))
         self.traces.append((self.dark, self.dark.trace_add("write", lambda *_: self.mode.set("深色" if self.dark.get() else "浅色"))))
         self.select(page)
@@ -123,12 +131,18 @@ class SettingsWindow:
         def number(var):
             try: return int(var.get())
             except ValueError: return var.get()
+        def decimal(var):
+            try: return float(var.get())
+            except ValueError: return var.get()
         return {**self.options, "language": next(k for k, v in LANGUAGES.items() if v == self.language.get()),
                 "mode": "dark" if self.mode.get() == "深色" else "light", "accent": self.accent.get(),
                 "wallpaper_opacity": self.opacity.get(), "auto_detect_agents": self.auto.get(),
                 "nickname":self.nickname.get(), "message_font_size":number(self.chat_font),
                 "default_rounds":number(self.default_rounds), "send_with_enter":self.send_enter.get(),
                 "show_timestamps":self.timestamps.get(), "auto_scroll":self.auto_scroll.get(),
+                "moderator_enabled":self.moderator.get(), "moderator_id":self.host_choices.get(self.host.get(),''),
+                "conversation_style":'debate' if self.dialogue_style.get()=='观点辩论' else 'natural',
+                "conversation_delay":decimal(self.delay),
                 "wallpaper_fit":{"填充":"cover", "适应":"contain", "平铺":"tile"}[self.wallpaper_fit.get()]}
 
     def _changed(self, *_):
@@ -138,7 +152,7 @@ class SettingsWindow:
         dirty = dirty or self.personality.dirty
         self.apply_button.configure(state="normal" if dirty else "disabled")
         self.cancel_button.configure(text=tr("取消") if dirty else tr("关闭"))
-        note = "连接请使用页面内的保存按钮。套用会保留未保存的连接表单。" if self.page == "connections" else ("有尚未套用的更改" if dirty else "设置已保存")
+        note = "本页的保存、启动和下载操作即时生效。" if self.page=='localmodels' else ("连接请使用页面内的保存按钮。套用会保留未保存的连接表单。" if self.page == "connections" else ("有尚未套用的更改" if dirty else "设置已保存"))
         self.footer_note.configure(text=tr(note))
         if self.dark.get() != (self.mode.get() == "深色"):
             self.dark.set(self.mode.get() == "深色")
@@ -183,6 +197,7 @@ class SettingsWindow:
 
     def build_general(self, outer):
         panel = self.panel(outer, "general")
+        ttk.Button(panel,text=tr('私有接口 · 仅本机'),command=lambda:__import__('room_material_ui').interop_dialog(self.room)).pack(anchor='e',pady=(0,8))
         self.heading(panel, "通用", "语言会用于主界面、设置、成员管理和系统提示。聊天原文保持不变。")
         ttk.Label(panel, text=tr("界面语言 / Language")).pack(anchor="w", pady=(0, 8))
         ttk.Combobox(panel, values=tuple(LANGUAGES.values()), textvariable=self.language,
@@ -238,9 +253,16 @@ class SettingsWindow:
         self.switch_row(panel,"Enter 发送消息",self.send_enter,"关闭后使用 Ctrl+Enter 发送；Shift+Enter 始终换行。")
         self.switch_row(panel,"显示消息时间",self.timestamps)
         self.switch_row(panel,"新消息自动滚动",self.auto_scroll,"关闭后收到回复时保留当前阅读位置。")
-        ttk.Label(panel,text=tr("默认讨论轮数")).pack(anchor="w",pady=(16,7))
-        ttk.Entry(panel,textvariable=self.default_rounds,width=10).pack(anchor="w")
-        self.note(panel,"默认值用于启动和切换群聊；仍可在聊天输入区临时修改。",pady=(8,0))
+        ttk.Separator(panel).pack(fill='x',pady=16)
+        self.note(panel,'持续交流没有轮数限制。当前回复会成为其他成员的上下文；可随时暂停、插话或停止。')
+        self.switch_row(panel,'开启主持模式',self.moderator,'默认无主持。开启后由选中的 AI 点名并推进讨论，会增加主持请求。')
+        ttk.Label(panel,text=tr('主持成员')).pack(anchor='w',pady=(8,6))
+        ttk.Combobox(panel,textvariable=self.host,values=tuple(self.host_choices),state='readonly').pack(fill='x')
+        ttk.Label(panel,text=tr('交流风格')).pack(anchor='w',pady=(16,6))
+        EnumCombo(panel,textvariable=self.dialogue_style,values=('自然交流','观点辩论'),state='readonly').pack(fill='x')
+        ttk.Label(panel,text=tr('每位成员回复后的间隔（秒）')).pack(anchor='w',pady=(16,6))
+        ttk.Entry(panel,textvariable=self.delay,width=12).pack(anchor='w')
+        self.note(panel,'持续交流在停止前会持续请求模型，费用由所选服务计算。间隔可设为 0.5–60 秒。',pady=(8,0))
 
     def build_storage(self,outer):
         panel=self.panel(outer,"storage")
@@ -357,7 +379,7 @@ class SettingsWindow:
 
     def apply(self, *, close=False):
         import re
-        if self.room.running or self.connection.busy:
+        if self.room.running or self.connection.busy or self.local_panel.busy:
             messagebox.showinfo(tr("请稍候"), tr("请等待当前请求结束后再应用界面设置。"), parent=self.window)
             return False
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent.get()):
@@ -366,6 +388,11 @@ class SettingsWindow:
         options = self._values()
         try:
             options["nickname"]=clean_nickname(self.nickname.get())
+            options['conversation_delay']=float(self.delay.get())
+            if not .5<=options['conversation_delay']<=60:
+                raise ValueError('交流间隔请填写 0.5–60 秒。')
+            if options['moderator_enabled'] and not options['moderator_id']:
+                raise ValueError('请选择本群的主持成员。')
             nickname=clean_nickname(self.room_nickname.get())
             if not isinstance(options["message_font_size"],int) or not 10<=options["message_font_size"]<=18:
                 raise ValueError("消息字号请填写 10–18 之间的整数。")

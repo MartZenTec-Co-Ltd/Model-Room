@@ -96,7 +96,7 @@ def snapshot_targets(members, profiles):
 
 
 class DiscussionControl:
-    def __init__(self, rounds):
+    def __init__(self, rounds=None):
         self.condition = threading.Condition()
         self.limit = rounds
         self.current = 0
@@ -143,7 +143,7 @@ class DiscussionControl:
             if self.paused and not self.stopped:
                 emit("phase", "", "已暂停，等你发言", {})
             self.condition.wait_for(lambda: not self.paused or self.stopped)
-            if self.stopped or number > self.limit:
+            if self.stopped or (self.limit is not None and number > self.limit):
                 self.finished = True
                 return None
             self.current = number
