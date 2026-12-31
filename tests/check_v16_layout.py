@@ -17,14 +17,22 @@ class Layout(unittest.TestCase):
      for theme in ('light','dark'):
       app.apply_preferences({**app.preferences,'language':language,'mode':theme})
       root.geometry('1050x740'); root.update()
-      self.assertTrue(app.detail_container.winfo_ismapped())
-      app.toggle_details(); root.update(); self.assertFalse(app.detail_container.winfo_ismapped())
+      app.shell.show('chat'); root.update()
+      self.assertFalse(app.detail_container.winfo_ismapped())
       app.toggle_details(); root.update(); self.assertTrue(app.detail_container.winfo_ismapped())
       for control in (app.composer,app.material_ui.plus,app.send_button,app.details_button,app.connections_button):
        self.assertTrue(control.winfo_ismapped(),str(control))
        self.assertLessEqual(control.winfo_rootx()+control.winfo_width(),root.winfo_rootx()+root.winfo_width()+2)
        self.assertLessEqual(control.winfo_rooty()+control.winfo_height(),root.winfo_rooty()+root.winfo_height()+2)
-      self.assertEqual(len(app.shell.nav),5)
+      self.assertEqual(set(app.shell.nav),{'home','skills','files','history'})
+      self.assertEqual(set(app.shell.switches),{'auto','agent','flow','chat','talk'})
+      for tab in app.shell.switches.values():
+       self.assertTrue(tab.winfo_ismapped())
+       self.assertGreaterEqual(tab.winfo_width(),tab.winfo_reqwidth(),(language,tab.title,tab.winfo_width(),tab.winfo_reqwidth()))
+      app.shell.switch('talk'); root.update()
+      for control in (app.talk.send_btn,app.talk.entry,app.talk.picker,app.talk.people,app.talk.invite):
+       self.assertTrue(control.winfo_ismapped(),str(control))
+      for nav in app.shell.nav.values(): self.assertTrue(nav.winfo_ismapped())
     self.assertFalse(errors,errors)
    finally: app.close()
 

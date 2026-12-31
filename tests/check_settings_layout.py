@@ -34,7 +34,8 @@ with TemporaryDirectory(dir=WORK) as directory:
             app.open_settings()
             settings=app.settings_window
             assert not any(w.winfo_class()=='TCheckbutton' for w in descendants(settings.window))
-            assert sum(isinstance(w,ToggleSwitch) for w in descendants(settings.window))==7
+            switches=[w for w in descendants(settings.window) if isinstance(w,ToggleSwitch)]
+            assert settings.local_panel.api_switch in switches and len(switches)==8, len(switches)
             for size in ('840x560','940x760'):
                 settings.window.geometry(size)
                 for page in settings.pages:

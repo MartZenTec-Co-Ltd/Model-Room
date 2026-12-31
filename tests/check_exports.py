@@ -58,6 +58,8 @@ def check():
         errors = []
         root.report_callback_exception = lambda *args: errors.append(args)
         app = RoomWindow(root, store)
+        app.shell.show('chat')
+        app.options_button.invoke()
         root.update()
         assert not app.web_search.get()
         app.web_toggle.invoke()
@@ -74,7 +76,7 @@ def check():
             root.geometry(geometry)
             root.update()
             for widget in (app.web_toggle, app.edit_toggle, app.share_toggle,
-                           app.send_button, app.discuss_button, app.pause_button, app.stop_button):
+                           app.send_button, app.discuss_button, app.options_button):
                 assert widget.winfo_ismapped()
                 assert widget.winfo_width() >= widget.winfo_reqwidth(), (geometry, widget.text, "clipped width")
                 assert widget.winfo_x() + widget.winfo_width() <= widget.master.winfo_width(), (geometry, widget.text)

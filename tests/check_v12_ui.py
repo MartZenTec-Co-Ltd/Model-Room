@@ -34,10 +34,43 @@ with tempfile.TemporaryDirectory() as directory:
         assert app.preferences['moderator_enabled'],'Cancel must discard unsaved host changes.'
         app.apply_preferences({**app.preferences,'moderator_enabled':False})
         app.open_settings('localmodels'); local=app.settings_window.local_panel
-        assert local.engine.get(),'Installed llama-server should auto-detect on this test PC.'
+        local.engine.set('')  # Import works before installing any engine.
         with patch('room_local_ui.filedialog.askopenfilename',return_value=''):
             local.import_model()
         assert not local.models
+        import struct
+        from room_llama import load_local_models
+        weights=directory/'test 模型.gguf'
+        weights.write_bytes(struct.pack('<4sIQQ',b'GGUF',3,1,1)+bytes(128))
+        with patch('room_local_ui.filedialog.askopenfilename',return_value=str(weights)):
+            local.import_model(); root.update()
+            key=local.selected().id
+            local.threads.set('3'); local.save_model()
+            local.import_model(); root.update()
+        assert len(local.tree.get_children())==1 and local.selected().id==key
+        assert local.selected().threads==3 and len(load_local_models(store))==1
+        assert app.settings_window.accept()
+        app.open_settings('localmodels'); local=app.settings_window.local_panel
+        assert local.selected().id==key
+        invalid=directory/'broken.gguf'; invalid.write_bytes(b'GGUF')
+        with patch('room_local_ui.messagebox.showerror') as show:
+            assert not local.register_file(invalid)
+            show.assert_called_once()
+        assert local.selected().id==key and len(load_local_models(store))==1
+        moved=directory/'new'/weights.name
+        moved.parent.mkdir(); weights.rename(moved)
+        assert local.register_file(moved)
+        assert local.selected().id==key and local.selected().threads==3
+        first=directory/'split-00001-of-00002.gguf'
+        second=directory/'split-00002-of-00002.gguf'
+        second.write_bytes(moved.read_bytes())
+        with patch('room_local_ui.messagebox.showerror') as show:
+            assert not local.register_file(second)
+            assert first.name in show.call_args.args[1]
+        first.write_bytes(moved.read_bytes())
+        assert local.register_file(second) and local.selected().path==str(first.resolve())
+        local.remove_model()
+        assert first.exists() and second.exists() and len(load_local_models(store))==1
         app.settings_window.dismiss()
         for lang in LANGUAGES:
             for mode in ('light','dark'):

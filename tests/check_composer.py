@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory() as d:
     try:
         for language in LANGUAGES:
             app.apply_preferences({**app.preferences,'language':language})
+            app.shell.show('chat')
+            if not app.chat_tools.winfo_manager(): app.options_button.invoke()
             root.geometry('970x700'); root.update()
             assert isinstance(app.web_toggle,ChatSwitch)
             before=app.web_search.get(); app.web_toggle.invoke(); assert app.web_search.get()!=before

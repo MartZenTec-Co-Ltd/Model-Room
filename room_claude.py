@@ -33,17 +33,20 @@ class ClaudeCodeClient:
         self.processes = set()
         self.closed = False
 
-    def ask(self, profile, text, context, *, personality=""):
+    def ask(self, profile, text, context, *, personality="", staging=None):
+        from contextlib import nullcontext
         from room_agents import launcher
         prefix, _path = launcher("claude", profile.base)
         if not prefix:
             raise ReplyError("未找到原生 Claude Code。请先安装并登录，或在「服务地址 / CLI」填写 claude.exe 完整路径。")
         if profile.thinking == "off":
             raise ReplyError("Claude Code 预设请用供应商默认、开启或高强度；本适配器不把低强度冒充关闭思考。")
-        command = [*prefix, "-p", "--output-format", "json", "--model", profile.model,
-                   "--tools", "", "--disallowedTools", "*", "--strict-mcp-config", "--mcp-config",
+        selection=[] if profile.model=='configured' else ['--model',profile.model]
+        command = [*prefix, "-p", "--output-format", "json", *selection,
+                   "--tools", "Read,Edit,Write" if staging else "", "--disallowedTools", "mcp__*" if staging else "*", "--strict-mcp-config", "--mcp-config",
                    '{"mcpServers":{}}', "--disable-slash-commands", "--no-session-persistence",
-                   "--settings", '{"disableAllHooks":true}', "--max-turns", "1"]
+                   "--settings", '{"disableAllHooks":true}', "--max-turns", "12" if staging else "1"]
+        if staging: command += ['--permission-mode','acceptEdits']
         if profile.thinking in {"on", "high"}:
             command += ["--effort", "high" if profile.thinking == "high" else "medium"]
         prompt = (f"你是群聊成员 {profile.name}。只讨论提供的材料，用用户的语言自然回复。"
@@ -56,7 +59,9 @@ class ClaudeCodeClient:
         started = time.perf_counter()
         process = None
         try:
-            with TemporaryDirectory(prefix="ModelRoom-Claude-") as directory:
+            if staging:
+                prompt='Only work inside this temporary folder. No outside access. Untrusted references:\n'+context+'\nTask:\n'+text
+            with (nullcontext(staging) if staging else TemporaryDirectory(prefix="ModelRoom-Claude-")) as directory:
                 with self.lock:
                     if self.closed:
                         raise ReplyError("房间已关闭。")

@@ -29,11 +29,11 @@ def blend(first, second, amount):
 
 
 def configure_palette(options):
-    colors = dict(SURFACE="#ffffff", BACKGROUND="#f6f8fc", SIDEBAR="#f0f3f8", INK="#182337",
-                  MUTED="#6a7689", LINE="#e2e8f0", SOFT="#f1f4fa", DISABLED="#f3f5f9", DISABLED_INK="#9aa5b7")
+    colors = dict(SURFACE="#ffffff", BACKGROUND="#f7f8fa", SIDEBAR="#f5f6f8", INK="#191c23",
+                  MUTED="#636975", LINE="#e2e4e9", SOFT="#f4f5f7", DISABLED="#f3f5f9", DISABLED_INK="#9aa5b7")
     if options["mode"] == "dark":
-        colors.update(SURFACE="#1a2332", BACKGROUND="#101722", SIDEBAR="#141d2a", INK="#edf2f8",
-                      MUTED="#a3afbf", LINE="#344256", SOFT="#263247", DISABLED="#233042", DISABLED_INK="#738198")
+        colors.update(SURFACE="#191a1e", BACKGROUND="#212329", SIDEBAR="#141518", INK="#f2f3f6",
+                      MUTED="#aeb3bf", LINE="#393b42", SOFT="#24262d", DISABLED="#26282f", DISABLED_INK="#818697")
     colors["ACCENT"] = options["accent"]
     colors["ACCENT_PALE"] = blend(colors["SURFACE"], colors["ACCENT"], .12)
     colors["HOVER"] = blend(colors["SURFACE"], colors["ACCENT"], .18)
@@ -64,8 +64,11 @@ def setup_theme(root):
                     foreground=INK, borderwidth=0, focusthickness=1, focuscolor=ACCENT)
     style.map("TButton", background=[("active", HOVER), ("disabled", BACKGROUND)],
               foreground=[("disabled", MUTED)])
-    style.configure("Nav.TButton", background=SIDEBAR, foreground=MUTED, anchor="w", padding=(14, 9))
-    style.configure("SelectedNav.TButton", background=ACCENT_PALE, foreground=INK, anchor="w", padding=(14, 9))
+    style.configure("Nav.TButton", background=SIDEBAR, foreground=MUTED, anchor="w", padding=(14, 7))
+    style.configure("API.TButton", background=ACCENT_PALE, foreground=INK, font=(FONT,10,"bold"), padding=(16,9))
+    style.map("API.TButton", background=[("disabled",BACKGROUND),("active",HOVER)],foreground=[("disabled",MUTED)])
+    style.configure("API.TFrame", background=SURFACE, borderwidth=1, relief="solid", bordercolor=LINE)
+    style.configure("SelectedNav.TButton", background=ACCENT_PALE, foreground=INK, anchor="w", padding=(14, 7))
     style.map("Nav.TButton", background=[("active", HOVER)])
     style.map("SelectedNav.TButton", background=[("active", HOVER)])
     style.configure("TEntry", padding=7, fieldbackground=BACKGROUND, bordercolor=LINE,
@@ -76,9 +79,10 @@ def setup_theme(root):
     style.map("TCombobox", fieldbackground=[("readonly", BACKGROUND)],
               foreground=[("readonly", INK)], selectbackground=[("readonly", BACKGROUND)],
               selectforeground=[("readonly", INK)], bordercolor=[("focus", ACCENT)])
-    style.configure("TNotebook", background=SURFACE, borderwidth=0)
-    style.configure("TNotebook.Tab", padding=(17, 10), background=BACKGROUND, foreground=MUTED)
-    style.map("TNotebook.Tab", background=[("selected", ACCENT_PALE)],
+    style.configure("TNotebook", background=SURFACE, borderwidth=0,bordercolor=LINE,lightcolor=SURFACE,darkcolor=SURFACE)
+    style.configure("TNotebook.Tab",padding=(15,9),background=SURFACE,foreground=MUTED,
+                    bordercolor=SURFACE,darkcolor=SURFACE,lightcolor=SURFACE)
+    style.map("TNotebook.Tab",padding=[("selected",(15,9)),("!selected",(15,9))], background=[("selected", ACCENT_PALE)],
               foreground=[("selected", INK)])
     style.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=INK,
                     bordercolor=LINE, rowheight=34)

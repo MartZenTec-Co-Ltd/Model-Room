@@ -325,7 +325,8 @@ def ask_deepseek(text: str, context: str, *, model: str = DEEPSEEK_MODEL, thinki
 
 
 def chat_completion(text: str, context: str, *, endpoint: str, speaker: str, profile_id: str,
-                    model: str, key: str, options: dict, thinking: str, personality: str = "", request_timeout: float = 55, images=()) -> DeepSeekReply:
+                    model: str, key: str, options: dict, thinking: str, personality: str = "", request_timeout: float = 55,
+                    images=(), completion_transport=None) -> DeepSeekReply:
     payload = {
         "model": model,
         "messages": [
@@ -342,7 +343,10 @@ def chat_completion(text: str, context: str, *, endpoint: str, speaker: str, pro
         original=payload['messages'][-1]['content']
         payload['messages'][-1]['content']=[{'type':'text','text':original}]+[{'type':'image_url','image_url':{'url':'data:'+image['mime']+';base64,'+image['data']}} for image in images]
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    completion, status, request_id, elapsed = http_json(endpoint, headers, payload, label=speaker + " API",timeout=request_timeout)
+    if completion_transport is None:
+        completion, status, request_id, elapsed = http_json(endpoint, headers, payload, label=speaker + " API",timeout=request_timeout)
+    else:
+        completion, status, request_id, elapsed = completion_transport(endpoint, headers, payload, request_timeout)
     try:
         choice = completion["choices"][0]
         answer = choice["message"]["content"]

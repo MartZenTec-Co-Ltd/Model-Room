@@ -159,6 +159,11 @@ class WallpaperTimeline(tk.Frame):
         left,right = max(16,width/2-200),min(width-16,width/2+200)
         y = max(25,height/2-70)
         self._capsule(left,y,right,y+140,style.SURFACE,style.LINE)
+        if self.suggest is None:
+            self.view.create_text(width/2,y+38,text=tr('开始聊天'),font=(style.FONT,18,'bold'),fill=style.INK)
+            self.view.create_text(width/2,y+87,text=tr('直接向模型提问，或选择「仅群内发言」和朋友聊天。'),
+                                  width=right-left-32,font=(style.FONT,10),fill=style.MUTED,justify='center')
+            return
         self.view.create_text(width/2,y+35,text=tr("开始一次讨论"),font=(style.FONT,18,"bold"),fill=style.INK)
         self.view.create_text(width/2,y+77,text=tr("点名成员发送消息，或让全体分轮讨论。"),width=right-left-32,
                               font=(style.FONT,10),fill=style.MUTED,justify="center")

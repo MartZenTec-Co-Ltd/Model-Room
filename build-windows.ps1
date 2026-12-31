@@ -24,7 +24,7 @@ $metadata = Join-Path $BuildDir 'AssemblyInfo.cs'
 using System.Reflection;
 [assembly: AssemblyTitle("Model Room")]
 [assembly: AssemblyProduct("Model Room")]
-[assembly: AssemblyDescription("Multi-model group chat for Windows")]
+[assembly: AssemblyDescription("Multi-model Agent workspace and orchestration for Windows")]
 [assembly: AssemblyVersion("$assemblyVersion")]
 [assembly: AssemblyFileVersion("$assemblyVersion")]
 [assembly: AssemblyInformationalVersion("$displayVersion")]

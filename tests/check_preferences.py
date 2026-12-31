@@ -37,6 +37,7 @@ with TemporaryDirectory(dir=WORK) as temporary:
     errors = []
     root.report_callback_exception = lambda *error: errors.append(error)
     app = RoomWindow(root, store)
+    app.shell.show('chat')
     app.suggest("草稿 / draft / 下書き / 초안")
     original = temporary / "original.jpg"
     Image.new("RGB", (1400, 800), "#c982b3").save(original)
@@ -50,7 +51,7 @@ with TemporaryDirectory(dir=WORK) as temporary:
         assert app.composer.get("1.0", "end-1c") == "草稿 / draft / 下書き / 초안"
         assert store.recent(group.id)[0].body == "设置", "Chat must never be translated"
         assert app.room_title.get() == "设置", "Custom group names must never be translated"
-        assert model_room.SURFACE == "#192233"
+        assert model_room.SURFACE == "#191a1e"
         assert app.recipient.get() == "全体成员"
         assert app.recipient_picker.display.get() == tr("全体成员")
         assert app.activity.get() == "就绪"
@@ -100,7 +101,7 @@ with TemporaryDirectory(dir=WORK) as temporary:
     entrypoint = SimpleNamespace(SURFACE='old')
     with patch.dict(sys.modules, {'__main__':entrypoint}):
         configure_palette({'mode':'dark','accent':'#5262d5'})
-        assert entrypoint.SURFACE == '#192233', 'The -m EXE entry point must receive palette updates too'
+        assert entrypoint.SURFACE == '#191a1e', 'The -m EXE entry point must receive palette updates too'
 
     npm = temporary / "npm"
     package = npm / "node_modules" / "@deepseek-ai" / "dsh"

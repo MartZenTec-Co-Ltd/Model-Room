@@ -17,13 +17,15 @@ def export_filename(name):
     return f"{safe}-{datetime.now():%Y%m%d-%H%M%S}.md"
 
 
-def export_chat(store, room, destination):
+def export_chat(store, room, destination, *, talk_only=False):
     """Write a UTF-8 snapshot atomically. Return the number of exported messages."""
     destination = Path(destination)
     kind = destination.suffix.lower()
     if kind not in {".md", ".txt", ".json"}:
         raise ValueError("请选择 .md、.txt 或 .json 文件。")
     messages = store.recent(room.id, limit=-1)
+    if talk_only:
+        messages=[m for m in messages if m.details.get('talk') or m.details.get('public_note')]
     exported = datetime.now().astimezone().isoformat(timespec="seconds")
     if kind == ".json":
         body = json.dumps({"format": "model-room-transcript", "version": 1, "room": room.name,

@@ -27,7 +27,7 @@ class ComposerTools:
         self.refresh()
     @property
     def items(self): return self.room.attachment_items.setdefault(self.room.current_room.id,[])
-    def refresh(self): self.label.set(tr('已选资料')+f': {len(self.items)} · '+tr('发送时提供给所选模型'))
+    def refresh(self): self.label.set(tr('已选资料')+f': {len(self.items)} · '+tr('发送时提供给所选模型') if self.items else '')
     def menu(self):
         if self.room.running: return
         menu=tk.Menu(self.room.root,tearoff=False)

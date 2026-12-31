@@ -1,3 +1,30 @@
+## 2.0.0-beta.6 · Public prerelease
+
+Chat remembers the last direct model locally. Human-only messages leave that choice intact. Existing Auto, Task, Team and Discussion modes are unchanged. Windows x64 prerelease.
+
+## 2.0.0-beta.5 · Internal
+
+Chat is next to Auto. Choose human messages or an optional single text model. Invite LAN guests and export the chat from the same page. Auto, Task, Team and Discussion remain available. Local testing only.
+
+## 2.0.0-beta.4 · Internal
+
+New chats start in Auto. Send once to get a direct answer, a single draft or a combined result from up to three parallel contributors. Review new files together before saving. Model requests can incur charges on send. For manual controls, choose Task, Team or Discussion. [Quick start](README.md).
+
+## 2.0.0-beta.3 · Internal
+
+Unified Task, Team and Chat in a single workspace. Added local title suggestions, search, recency ordering and per-chat links to task logs. Manual titles are preserved. This beta is for local testing only.
+
+## v2.0.0-beta.3 · Internal preview
+
+Start with a task, a team or a chat. Review drafts before dispatch. Expand Tools & team, Chat options and Run settings only when needed. Choose where new skills are installed. Windows desktop input can fill a selected editor and optionally press a verified send shortcut. Delivery and reply review remain manual. [Walkthrough](README.md).
+
+- Added hybrid orchestration, approval gates, manual handoff and a limited MCP bridge.
+- Added CPU, automatic, GPU and manual layer choice for local GGUF on desktop and in the terminal.
+
+# v1.8.1-beta.1 · Linux source preview
+
+Linux terminal Agent, explicit per-operation approval, x86_64 AppImage/DEB build script, and disabled unsupported Linux window-control switches. Packages have not been built or tested on Linux.
+
 # v1.8.0-beta.1
 
 Visual refresh of the light/dark palette, navigation, messages, composer and multi-agent workspace. Originally tested internally; this version is now a public Windows prerelease.

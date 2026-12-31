@@ -8,33 +8,180 @@ from room_native_skills import native_skills
 from room_task_tools import ToolBroker
 from room_materials import snapshot
 import room_style as palette
+from room_home import Chip,logo,MODES,ICONS,AUTO,TALK
 
 class WorkspaceShell:
     def __init__(self,room):
         self.room=room; self.active='chat'; self.project_base=None; self.file_paths={}
-        self.sidebar=tk.Frame(room.root,width=238,bg=palette.SIDEBAR); self.sidebar.pack(side='left',fill='y'); self.sidebar.pack_propagate(False)
-        tk.Label(self.sidebar,text='Model Room',bg=palette.SIDEBAR,fg=palette.INK,font=(palette.FONT,15,'bold')).pack(anchor='w',padx=20,pady=(22,3))
-        tk.Label(self.sidebar,text=tr('多模型 Agent · 本机工作空间'),bg=palette.SIDEBAR,fg=palette.MUTED).pack(anchor='w',padx=18,pady=(0,12))
+        self.sidebar=tk.Frame(room.root,width=236,bg=palette.SIDEBAR); self.sidebar.pack(side='left',fill='y'); self.sidebar.pack_propagate(False)
+        self.mark=logo(33)
+        tk.Label(self.sidebar,text='  Model Room',image=self.mark,compound='left',bg=palette.SIDEBAR,fg=palette.INK,font=(palette.FONT,14,'bold')).pack(anchor='w',padx=18,pady=(17,16))
         self.nav={}
-        for key,icon,title,command in [('chat','◌','对话',lambda:self.show('chat')),('agent','◇','Agent 工作台',room.open_agent_workbench),('skills','◇','Skills 技能',lambda:self.show('skills')),('files','▱','项目文件',lambda:self.show('files')),('history','◷','任务记录',lambda:self.show('history'))]:
-            b=ttk.Button(self.sidebar,text=icon+'  '+tr(title),command=command,style='Nav.TButton'); b.pack(fill='x',padx=12,pady=2); self.nav[key]=b
-        ttk.Separator(self.sidebar).pack(fill='x',padx=16,pady=10)
+        self.flow_panel=None
+        self.auto_panel=None
+        for key,icon,title,command in [
+                ('home','edit','新聊天',room.new_room),
+                ('skills','layers','技能库',lambda:self.show('skills')),
+                ('files','folder','项目文件',lambda:self.show('files')),
+                ('history','clock','任务记录',lambda:self.show('history'))]:
+            b=Chip(self.sidebar,tr(title),command,icon,'nav')
+            b.pack(fill='x',padx=12,pady=1)
+            self.nav[key]=b
+        tk.Frame(self.sidebar,height=1,bg=palette.LINE).pack(fill='x',padx=20,pady=(16,8))
         self.content=ttk.Frame(room.root); self.content.pack(fill='both',expand=True)
-        top=ttk.Frame(self.content,padding=(24,15)); top.pack(fill='x')
-        self.breadcrumb=tk.StringVar(value='Model Room  /  Chat')
-        ttk.Label(top,textvariable=self.breadcrumb,font=(palette.FONT,11,'bold')).pack(side='left')
-        ttk.Label(top,text=tr('本机管理员 · 逐次核准'),foreground=palette.MUTED).pack(side='right')
-        ttk.Separator(self.content).pack(fill='x')
+        top=tk.Frame(self.content,bg=palette.SURFACE,padx=15,pady=8); top.pack(fill='x')
+        Chip(top,'',self.toggle_sidebar,'panel','flat').pack(side='left',padx=(0,8))
+        self.breadcrumb=tk.StringVar()
+        self.switches={}
+        self.modes=tk.Frame(top,bg=palette.SURFACE)
+        for i,key in enumerate(('agent','flow','chat','auto','talk')):
+            chip=Chip(self.modes,tr(MODES[i]),lambda k=key:self.switch(k),ICONS[i],'segment')
+            chip.pack(side='left',padx=1,**({'before':self.switches['agent']} if i in (AUTO,TALK) else {}))
+            self.switches[key]=chip
+        self.back=Chip(top,'',lambda:self.show('home'),'back','flat')
+        self.api_panel=None
+        self.api_return='chat'
+        self.api_button=tk.Button(top,command=self.toggle_api_page,font=(palette.FONT,10),
+            relief='flat',bd=0,highlightthickness=1,highlightcolor=palette.ACCENT,
+            padx=10,pady=7,cursor='hand2',activebackground=palette.HOVER,activeforeground=palette.INK)
+        self.api_button.pack(side='right',padx=(14,0))
+        self.refresh_api_badge()
+        self.crumb=ttk.Label(top,textvariable=self.breadcrumb,font=(palette.FONT,10),foreground=palette.MUTED)
         self.body=ttk.Frame(self.content); self.body.pack(fill='both',expand=True)
-        self.pages={key:ttk.Frame(self.body) for key in ('chat','agent','skills','files','history')}
+        self.pages={key:ttk.Frame(self.body) for key in (*self.nav,*self.switches,'api')}
         self.chat_host=self.pages['chat']; self.agent_host=self.pages['agent']
         self.build_skills(); self.build_files(); self.build_history(); self.show('chat')
 
+    def toggle_sidebar(self):
+        if self.sidebar.winfo_manager(): self.sidebar.pack_forget()
+        else: self.sidebar.pack(side='left',fill='y',before=self.content)
+
+    def refresh_api_badge(self):
+        _,ids=self.room.local_models.api.info()
+        state=(len(ids),self.active=='api')
+        if getattr(self,'_badge',None)==state: return
+        self._badge=state
+        shade=palette.blend(palette.SURFACE,palette.GREEN,.12) if ids else palette.SURFACE
+        text=tr('本地 API')+'   ·   '+(str(len(ids)) if ids else tr('未开启'))
+        self.api_button.configure(text=('●  ' if ids else '○  ')+text,bg=shade,
+            fg=palette.GREEN if ids else palette.MUTED,highlightbackground=palette.ACCENT if state[1] else shade)
+
+    def switch(self,key):
+        if key=='chat' and not self.room.running and self.active!='chat':
+            from room_group import ALL_MEMBERS
+            self.room.work_mode.set(False)
+            self.room.recipient.set(ALL_MEMBERS)
+            self.room.update_controls()
+        if key=='agent': self.room.open_agent_workbench()
+        else: self.show(key)
+
+    def leave_session(self):
+        # Save draft text in memory only. Do not carry targets or approval state between chats.
+        drafts={}
+        self.room.talk.save_draft()
+        if self.auto_panel is not None and self.auto_panel.key is not None:
+            self.room.auto_drafts[self.auto_panel.key]=self.auto_panel.entry.get('1.0','end-1c')
+        if self.active in self.switches or self.active=='home': drafts['page']=self.active
+        agent=self.room.agent_window
+        if agent:
+            drafts['agent']=(agent.task.get('1.0','end-1c'),agent.workspace.get(),agent.permission.get(),
+                             agent.executor.get(),agent.summary.get(),[agent.roster.get(i) for i in agent.roster.curselection()],agent.images)
+            agent.shutdown()
+            agent.window.destroy()
+            self.room.agent_window=None
+        f=self.flow_panel
+        if f:
+            drafts['flow']=f.snapshot_draft()
+            for child in self.pages['flow'].winfo_children(): child.destroy()
+            self.flow_panel=None
+        self.room.sessions.drafts.setdefault(self.room.current_room.id,{}).update(drafts)
+
+    def restore_agent(self,agent):
+        key=self.room.current_room.id
+        draft=self.room.sessions.drafts.get(key,{}).get('agent')
+        log=self.room.sessions.transcript(key,'agent')
+        if log:
+            agent.write(agent.transcript,log,clear=True)
+            agent.task.delete('1.0','end')
+        if draft:
+            goal,workspace,policy,executor,summary,chosen,agent.images=draft
+            agent.workspace.set(workspace)
+            agent.permission.set(policy)
+            agent.task.delete('1.0','end')
+            agent.task.insert('1.0',goal)
+            agent.executor.set(executor if executor in agent.targets else '')
+            agent.summary.set(summary if summary in agent.targets else '')
+            agent.roster.selection_clear(0,'end')
+            for i,name in enumerate(agent.targets):
+                if name in chosen: agent.roster.selection_set(i)
+
+    def toggle_api_page(self):
+        if self.active=='api':
+            self.show(self.api_return if self.api_return!='agent' or self.room.agent_window else 'chat')
+        else:
+            self.show('api')
+
     def show(self,page):
+        if page=='talk' and self.room.discussing:
+            self.room.root.bell()
+            return
+        if self.auto_panel and self.auto_panel.stage=='review' and page!='auto':
+            self.auto_panel.wrap.bell()
+            return
+        if self.active=='talk' and page!='talk':
+            self.room.talk.save_draft()
+            if page=='home' and self.home.mode==TALK: self.home.choice=''
+        if page=='auto':
+            if self.auto_panel is None:
+                from room_auto_ui import AutoPanel
+                self.auto_panel=AutoPanel(self.pages['auto'],self.room)
+            self.auto_panel.refresh()
+        if page=='flow':
+            if self.flow_panel is None:
+                from room_flow_ui import FlowPanel,show
+                self.flow_panel=FlowPanel(self.pages['flow'],self.room)
+                key=self.room.current_room.id
+                draft=self.room.sessions.drafts.get(key,{}).get('flow')
+                if draft: self.flow_panel.restore_draft(draft)
+                log=self.room.sessions.transcript(key,'flow')
+                if log:
+                    show(self.flow_panel.log,log)
+                    self.flow_panel.tabs.select(1)
+            self.flow_panel.refresh()
+        if page=='api':
+            if self.active!='api': self.api_return=self.active
+            if self.api_panel is None:
+                from room_local_ui import LocalModelsPanel
+                self.api_panel=LocalModelsPanel(self.pages['api'],self.room,workspace=True)
+            self.api_panel.reload_models()
+        entering_talk=page=='talk' and self.active!='talk'
         for frame in self.pages.values(): frame.pack_forget()
         self.pages[page].pack(fill='both',expand=True); self.active=page
-        self.breadcrumb.set('Model Room  /  '+{'chat':'Chat','agent':'Agent','skills':'Skills','files':'Files','history':'Activity'}[page])
-        for key,b in self.nav.items(): b.configure(style='SelectedNav.TButton' if key==page else 'Nav.TButton')
+        self.refresh_api_badge()
+        self.crumb.pack_forget()
+        self.back.pack_forget()
+        self.modes.pack_forget()
+        if page!='home':
+            self.back.pack(side='left',padx=(0,6))
+            if page in self.switches:
+                self.modes.pack(side='left')
+                for key,chip in self.switches.items():
+                    chip.selected=key==page
+                    chip.draw()
+            else:
+                self.breadcrumb.set(tr('本地 API') if page=='api' else self.nav[page].title)
+                self.crumb.pack(side='left')
+        for key,b in self.nav.items():
+            b.selected=key==page
+            b.draw()
+        if page in self.switches and hasattr(self,'home') and list(self.switches)[self.home.mode]!=page:
+            self.home.set_mode(list(self.switches).index(page))
+        if page=='home':
+            self.home.refresh()
+            self.home.entry.focus_set()
+        if page=='talk':
+            self.room.talk.refresh(entering=entering_talk)
+            self.room.talk.entry.focus_set()
         if page=='skills': self.refresh_skills()
         if page=='files': self.refresh_files()
         if page=='history': self.refresh_history()
@@ -43,18 +190,37 @@ class WorkspaceShell:
         panel=self.pages['skills']
         ttk.Label(panel,text=tr('原生 Skills'),font=(palette.FONT,18,'bold')).pack(anchor='w',padx=22,pady=(20,7))
         ttk.Label(panel,text=tr('默认内置技能自动匹配任务；技能不会取得执行或核准权限。'),wraplength=700).pack(anchor='w',padx=22,pady=(0,12))
-        self.skill_tree=ttk.Treeview(panel,columns=('name','description','tools'),show='headings',height=9)
+        path=ttk.Frame(panel)
+        path.pack(fill='x',padx=22,pady=(0,12))
+        ttk.Label(path,text=tr('技能下载目录')).pack(side='left',padx=(0,8))
+        self.skill_path=tk.StringVar()
+        ttk.Entry(path,textvariable=self.skill_path,width=12,state='readonly').pack(side='left',fill='x',expand=True)
+        ttk.Button(path,text=tr('选择目录'),command=self.change_skills).pack(side='left',padx=6)
+        ttk.Button(path,text=tr('恢复默认'),command=lambda:self.change_skills(True)).pack(side='left')
+        self.skill_tree=ttk.Treeview(panel,columns=('name','description','tools'),show='headings',height=8)
         for col,title,width in [('name','技能',160),('description','用途',230),('tools','工具声明',320)]: self.skill_tree.heading(col,text=tr(title)); self.skill_tree.column(col,width=width)
         self.skill_tree.pack(fill='both',expand=True,padx=22)
         row=ttk.Frame(panel); row.pack(fill='x',padx=22,pady=14)
         for title,command in [('查看技能',self.inspect_skill),('导入 SKILL.md',self.import_skill),('在任务中使用',self.use_skill)]: ttk.Button(row,text=tr(title),command=command).pack(side='left',padx=(0,7))
 
+    def change_skills(self,reset=False):
+        from room_skill_catalog import set_directory
+        if self.room.running:
+            return messagebox.showwarning('Skills',tr('请等待当前任务结束。'),parent=self.room.root)
+        selected='' if reset else filedialog.askdirectory(parent=self.room.root,title=tr('技能下载目录'),mustexist=True)
+        if not reset and not selected: return
+        try:
+            set_directory(self.room.store,selected)
+            self.refresh_skills()
+            if self.room.agent_window: self.room.agent_window.load_saved_skills()
+        except (ValueError,OSError) as exc: messagebox.showwarning('Skills',tr(str(exc)),parent=self.room.root)
+
     def refresh_skills(self):
-        self.skill_values=native_skills()
-        try: self.skill_values+=json.loads(self.room.store.setting('agent_skills','[]'))
-        except ValueError: pass
+        from room_skill_catalog import directory,library
+        self.skill_path.set(str(directory(self.room.store)))
+        self.skill_values=native_skills()+library(self.room.store)
         self.skill_tree.delete(*self.skill_tree.get_children())
-        for i,s in enumerate(self.skill_values): self.skill_tree.insert('', 'end',iid=str(i),values=('/'+s['name'],s.get('description','Imported'),', '.join(s['tools'])))
+        for i,s in enumerate(self.skill_values): self.skill_tree.insert('', 'end',iid=str(i),values=('/'+s['name'],s.get('description','Imported'),', '.join(s.get('tools',[]))))
     def inspect_skill(self):
         selected=self.skill_tree.selection()
         if not selected: return

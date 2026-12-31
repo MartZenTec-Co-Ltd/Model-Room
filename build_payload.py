@@ -21,6 +21,15 @@ def write_runtime(target: Path) -> None:
         raise SystemExit("Use a full Windows Python installation with Tcl/Tk.")
 
     with ZipFile(target, "w", ZIP_DEFLATED, compresslevel=6) as bundle:
+        from room_input import helper
+        bundle.write(helper(), "Lib/ModelRoomInput.exe")
+        bundle.write(source/"room_input.py","Lib/room_input.py")
+        bundle.write(source/"room_input_ui.py","Lib/room_input_ui.py")
+        bundle.write(source/"room_home.py","Lib/room_home.py")
+        bundle.write(source/"room_sessions.py","Lib/room_sessions.py")
+        bundle.write(source/"room_auto.py","Lib/room_auto.py")
+        bundle.write(source/"room_auto_ui.py","Lib/room_auto_ui.py")
+        bundle.write(source/"room_talk.py","Lib/room_talk.py")
         for path in sorted(runtime.iterdir()):
             if path.is_file() and (path.suffix.lower() == ".dll" or path.name.lower() in {
                 "pythonw.exe", "license.txt",
@@ -38,7 +47,8 @@ def write_runtime(target: Path) -> None:
                      "room_identity.py", "room_wallpaper.py",
                      "room_version.py", "room_selftest.py", "room_platform.py", "room_personality.py", "room_personality_ui.py",
                      "room_conversation.py", "room_llama.py", "room_local_ui.py", "room_model_downloads.py", "room_llama_runtime.py", "room_buddy.py", "room_custom_agent.py", "room_agent_editor.py", "room_task_tools.py", "room_task_runner.py", "room_task_ui.py", "room_materials.py", "room_material_ui.py", "room_interop.py", "room_presentation.py", "room_workspace.py", "room_native_skills.py", "room_document.py", "room_desktop.py",
-                     "translations.json", "ModelRoom.ico"):
+                     "room_flow.py", "room_flow_ui.py", "room_flow_adapters.py", "room_flow_mcp.py",
+                     "room_skill_catalog.py", "room_terminal.py", "room_gguf_api.py", "room_compute.py", "translations.json", "ModelRoom.ico"):
             bundle.write(source / name, "Lib/" + name)
         for path in (source / "licenses").rglob("*"):
             if path.is_file():

@@ -1,6 +1,6 @@
 """The public version used by the application, Windows metadata and release tooling."""
-VERSION = "1.8.0-beta.1"
-WINDOWS_VERSION = "1.8.0.1"
+VERSION = "2.0.0-beta.6"
+WINDOWS_VERSION = "2.0.0.6"
 RELEASE_CHANNEL = "beta"
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from uuid import uuid4
 from room_platform import child_environment
 
 class ToolError(ValueError): pass
-TOOLS=('list_files','read_file','write_file','run_command','fetch_url','create_folder','create_presentation','open_file','capture_screen','create_document','desktop_inspect','desktop_action')
+TOOLS=('list_files','read_file','write_file','run_command','fetch_url','search_skills','install_skill','create_folder','create_presentation','open_file','capture_screen','create_document','desktop_inspect','desktop_action')
 BLOCKED={'.git','.svn','.ssh','.aws','.codex','keys','runtime','node_modules','__pycache__'}
 MAX_BYTES=256*1024
 
@@ -26,7 +26,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 
 class ToolBroker:
-    def __init__(self,workspace,audit_dir,*,read_only=False,desktop_target=None):
+    def __init__(self,workspace,audit_dir,*,read_only=False,desktop_target=None,skill_dir=None):
+        self.skill_dir=Path(skill_dir) if skill_dir else None
         self.root=Path(workspace).expanduser().resolve(strict=True)
         if not self.root.is_dir(): raise ToolError('请选择有效项目目录。')
         self.audit_dir=Path(audit_dir); self.audit_dir.mkdir(parents=True,exist_ok=True)
@@ -63,14 +64,37 @@ class ToolBroker:
         if not isinstance(action,dict): raise ToolError('工具操作须为 JSON 对象。')
         tool=action.get('tool'); args=action.get('arguments',{})
         if tool not in TOOLS or not isinstance(args,dict): raise ToolError('未知工具或参数格式。')
-        if self.read_only and tool not in {'read_file','list_files','fetch_url'}: raise ToolError('计划模式禁止修改、命令与桌面操作。')
+        if self.read_only and tool not in {'read_file','list_files','fetch_url','search_skills'}: raise ToolError('计划模式禁止修改、命令与桌面操作。')
         args=json.loads(json.dumps(args,ensure_ascii=False)); before=''
-        if tool in {'desktop_inspect','desktop_action'}:
+        if tool=='search_skills':
+            query=args.get('query','')
+            if not isinstance(query,str) or not 2<=len(query.strip())<=120: raise ToolError('技能检索内容须为 2–120 字。')
+            args={'query':query.strip()}; preview='SEARCH SKILLS on GitHub\n'+query+'\n查询内容将发送到 GitHub。'
+        elif tool=='install_skill':
+            from room_skill_catalog import parse_skill
+            text=args.get('content'); source=args.get('source')
+            if not isinstance(source,str) or not source.startswith('https://') or len(source)>1008: raise ToolError('请提供 HTTPS 技能来源。')
+            skill=parse_skill(text); args={'content':text,'source':source}
+            preview='INSTALL DECLARATIVE SKILL\n模型提供的来源（未验证）: '+source+'\nSHA-256: '+digest(text.encode('utf-8'))+'\n完整内容:\n'+text+'\n技能只作为参考，不自动授予权限或运行脚本。'
+            if self.skill_dir:
+                args['directory']=str(self.skill_dir)
+                preview='Skills → '+str(self.skill_dir)+'\n'+preview
+        elif tool in {'desktop_inspect','desktop_action'}:
             if not self.desktop_target: raise ToolError('请由本机用户先选择目标窗口。')
             from room_desktop import verify,control
             target=verify(self.desktop_target)
             if tool=='desktop_inspect':
-                args={}; preview='INSPECT '+target['title']+'\n将列出标准控件的名称并提供给模型。'
+                args={}; preview='INSPECT '+target['title']+'\n将列出标准控件的名称、输入框标识与尺寸并提供给模型。'
+            elif args.get('action')=='type_message':
+                from room_input import normalize,fields
+                from room_locale import tr
+                submit=args.get('submit','fill')
+                if submit not in ('fill','enter','ctrl_enter'): raise ToolError('Invalid shortcut')
+                rows=[r for r in fields(target) if r['id']==args.get('field')]
+                if len(rows)!=1: raise ToolError(tr('输入框已变化，请重新检测。'))
+                args=dict(action='type_message',target=dict(target),field=rows[0]['id'],submit=submit,text=normalize(args.get('text')))
+                label=tr('仅填入') if submit=='fill' else tr('填入并发送')+' · '+{'enter':'Enter','ctrl_enter':'Ctrl + Enter'}[submit]
+                preview=label+'\n'+target['title']+' · PID '+str(target['pid'])+'\n'+json.dumps(rows[0],ensure_ascii=False)+'\n\n'+args['text']
             else:
                 if args.get('action') not in {'click','set_text'} or type(args.get('control')) is not int or not isinstance(args.get('class'),str) or not isinstance(args.get('label',''),str): raise ToolError('桌面操作参数无效。')
                 row=control(target,args['control'],args['class'],args.get('label',''))
@@ -145,17 +169,35 @@ class ToolBroker:
         if not approved or (stopped and stopped.is_set()):
             self.record(proposal,'denied'); raise ToolError('本机用户未核准，操作未执行。')
         args=json.loads(proposal.arguments); tool=proposal.tool
-        if self.read_only and tool not in {'read_file','list_files','fetch_url'}: raise ToolError('计划模式禁止执行此工具。')
+        if self.read_only and tool not in {'read_file','list_files','fetch_url','search_skills'}: raise ToolError('计划模式禁止执行此工具。')
         try:
-            if tool in {'desktop_inspect','desktop_action'}:
+            if tool=='search_skills':
+                from room_skill_catalog import search
+                result={'candidates':search(args['query'])}
+            elif tool=='install_skill':
+                from room_core import data_dir
+                from room_skill_catalog import install
+                result=install(args.get('directory',data_dir()/'skills'),args['content'],args['source'])
+            elif tool in {'desktop_inspect','desktop_action'}:
                 from room_desktop import inspect,act
                 if stopped and stopped.is_set(): raise ToolError('任务已停止。')
-                result=inspect(self.desktop_target) if tool=='desktop_inspect' else act(self.desktop_target,args)
+                if tool=='desktop_inspect':
+                    result=inspect(self.desktop_target)
+                    if os.name=='nt':
+                        from room_input import fields
+                        try: result['editors']=fields(self.desktop_target)
+                        except (OSError,ValueError): result['editors']=[]
+                elif args.get('action')=='type_message':
+                    from room_input import invoke
+                    if args['target']!=self.desktop_target: raise ToolError('窗口已变化或最小化，请重新选择。')
+                    result=invoke(args['target'],args['submit'],args['field'],args['text'],stopped)
+                    result['note']='Input verified. Delivery and remote execution unconfirmed. Do not retry.'
+                else: result=act(self.desktop_target,args)
             elif tool in {'create_folder','create_presentation','open_file','capture_screen','create_document'}:
                 path=self.path(args['path'])
                 if tool=='open_file':
                     if os.name=='nt': os.startfile(str(path))
-                    else: subprocess.Popen(['open' if __import__('sys').platform=='darwin' else 'xdg-open',str(path)])
+                    else: subprocess.Popen(['open' if __import__('sys').platform=='darwin' else 'xdg-open',str(path)],env=child_environment())
                     result={'opened':args['path'],'application':'system association'}
                 else:
                     if path.exists(): raise ToolError('目标已存在，请重新提案。')

@@ -88,7 +88,7 @@ def describe_call(details):
 
 
 class Timeline(tk.Frame):
-    def __init__(self, parent, suggest, *, options=None, own_name=None):
+    def __init__(self, parent, suggest, *, options=None, own_name=None, talk=False):
         super().__init__(parent, bg=BACKGROUND)
         from room_preferences import DEFAULTS
         self.options = options or DEFAULTS
@@ -117,6 +117,12 @@ class Timeline(tk.Frame):
         logo.create_oval(1, 1, 67, 67, fill=ACCENT_PALE, outline="")
         draw_icon(logo, "chat", 18, 17, ACCENT, size=32)
         logo.pack(pady=(0, 15))
+        if talk:
+            label(self.empty,'开始聊天',size=20,bold=True,bg=BACKGROUND).pack()
+            label(self.empty,'直接向模型提问，或选择「仅群内发言」和朋友聊天。',color=MUTED,
+                  bg=BACKGROUND,wraplength=460).pack(pady=(7,17))
+            self.show_empty()
+            return
         label(self.empty, "开始一次讨论", size=20, bold=True, bg=BACKGROUND).pack()
         label(self.empty, "点名成员发送消息，或让全体分轮讨论。", color=MUTED,
               bg=BACKGROUND).pack(pady=(7, 17))
@@ -293,6 +299,11 @@ class RoomWindow:
         self.active_id = self.profiles[0].id
         self.members = []
         self.rooms = store.rooms()
+        from room_sessions import Sessions
+        self.sessions=Sessions(store)
+        self.auto_drafts={}
+        self.talk_drafts={}
+        self.talk_recipients={}
         selected = store.setting("active_room")
         self.current_room = next((room for room in self.rooms if room.id == selected), self.rooms[0])
         self.drafts = {}
@@ -324,9 +335,11 @@ class RoomWindow:
 
         self._build()
         root.bind("<Control-comma>", lambda _event: self.open_settings())
+        root.bind("<Control-n>", lambda _: self.new_room())
+        root.bind("<F2>", lambda _: self.rename_room() if not self.running else None)
         self.load_room()
         self.update_controls()
-        self.composer.focus_set()
+        self.shell.show('home')
         self.poll_job = root.after(80, self.poll)
         if self.preferences["auto_detect_agents"]:
             self.start_agent_detection()
@@ -340,6 +353,9 @@ class RoomWindow:
     def apply_preferences(self, options, *, preserve_settings=False, room_nickname_value=None):
         if self.running: return False
         draft = self.composer.get("1.0", "end-1c")
+        old_page=self.shell.active
+        home=self.shell.home
+        landing=(home.content(),home.mode,home.choice,home.template,home.policy.get()==tr('计划 / 只读'),home.drafts.copy())
         previous_rounds = self.preferences["default_rounds"]
         if self.settings_window and self.settings_window.connection.busy:
             return False
@@ -355,8 +371,7 @@ class RoomWindow:
         if self.wallpaper_job:
             self.root.after_cancel(self.wallpaper_job)
             self.wallpaper_job = None
-        if self.agent_window:
-            self.agent_window.shutdown(); self.agent_window=None
+        self.shell.leave_session()
         settings = self.settings_window if preserve_settings else None
         for widget in list(self.root.winfo_children()):
             if settings is None or widget is not settings.window:
@@ -372,6 +387,14 @@ class RoomWindow:
         self._build()
         self.load_room()
         self.suggest(draft)
+        home=self.shell.home
+        home.drafts=landing[5]
+        home.entry.insert('1.0',landing[0])
+        home.choice=landing[2]
+        home.set_mode(landing[1])
+        home.template=landing[3]
+        if landing[4]: home.policy.set(tr('计划 / 只读'))
+        self.shell.switch(old_page)
         if self.preferences["auto_detect_agents"]:
             self.start_agent_detection()
         return True
@@ -395,6 +418,7 @@ class RoomWindow:
         try:
             from room_task_ui import TaskWindow
             self.agent_window=TaskWindow(self,parent=self.shell.agent_host)
+            self.shell.restore_agent(self.agent_window)
             self.shell.show('agent')
         except ReplyError as error: self.activity.set(str(error))
 
@@ -402,14 +426,42 @@ class RoomWindow:
         from room_workspace import WorkspaceShell
         self.shell=WorkspaceShell(self)
         rail=self.shell.sidebar
-        self.new_button = button(rail, "新建群聊", self.new_room, primary=True, icon="plus")
-        self.new_button.pack(fill="x", padx=15, pady=(15, 10))
-        label(rail, "我的群聊", size=9, bold=True, color=MUTED, bg=SIDEBAR).pack(anchor="w", padx=18, pady=(8, 4))
-        self.room_list = self.listbox(rail, height=9, expand=True)
-        self.room_list.bind("<<ListboxSelect>>", self.pick_room)
-        self.rename_button = button(rail, "重命名本群", self.rename_room, icon="edit")
-        self.rename_button.pack(anchor="w", padx=15, pady=(14, 0))
-        self.agent_button = self.shell.nav["agent"]
+        from room_home import Chip
+        self.new_button=self.shell.nav['home']
+        row=tk.Frame(rail,bg=SIDEBAR)
+        row.pack(fill='x',padx=(22,12),pady=(2,4))
+        self.group_label=label(row,"我的聊天",size=10,bold=True,color=MUTED,bg=SIDEBAR)
+        self.group_label.pack(side='left')
+        self.rename_button=button(row,"重命名",self.rename_room,icon='edit',compact=True)
+        self.rename_button.pack(side='right')
+        Chip(row,'',self.toggle_search,'search','flat').pack(side='right')
+        self.query=tk.StringVar()
+        self.filter_row=tk.Frame(rail,bg=SIDEBAR)
+        self.search_box=ttk.Entry(self.filter_row,textvariable=self.query)
+        self.search_box.pack(fill='x')
+        self.search_box.bind('<Escape>',lambda _:self.toggle_search())
+        self.query.trace_add('write',lambda *_: self.draw_rooms())
+        self.list_host=tk.Frame(rail,bg=SIDEBAR)
+        self.list_host.pack(fill='both',expand=True,padx=12,pady=(2,8))
+        style=ttk.Style(self.root)
+        style.layout('Chats.Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
+        style.configure('Chats.Treeview',background=SIDEBAR,fieldbackground=SIDEBAR,
+                        font=(FONT,10),foreground=INK,borderwidth=0,rowheight=36)
+        style.map('Chats.Treeview',background=[('selected',ACCENT_PALE)],foreground=[('selected',INK)])
+        self.room_list=ttk.Treeview(self.list_host,columns=('title',),show='',selectmode='browse',
+                                     style='Chats.Treeview',height=5)
+        self.room_list.column('title',width=75,minwidth=1)
+        scroll=ttk.Scrollbar(self.list_host,command=self.room_list.yview)
+        def position(first,last):
+            if float(first)<=0 and float(last)>=1: scroll.pack_forget()
+            elif not scroll.winfo_manager(): scroll.pack(side='right',fill='y',before=self.room_list)
+            scroll.set(first,last)
+        self.room_list.configure(yscrollcommand=position)
+        self.room_list.pack(fill='both',expand=True)
+        self.room_list.bind('<ButtonRelease-1>',lambda e:self.pick_room() if self.room_list.identify_row(e.y) else None)
+        self.room_list.bind('<Return>',self.pick_room)
+        self.room_list.bind('<Double-1>',lambda e:self.rename_room() if not self.running and self.room_list.identify_row(e.y) else None)
+        self.agent_button = self.shell.switches["agent"]
         self.connections_button = button(rail, "设置", self.open_settings, icon="settings")
         self.connections_button.pack(anchor="w", padx=15, pady=(7, 0))
         label(rail, "● " + tr("本地保存") + "   /   v" + VERSION, size=8, color=MUTED, bg=SIDEBAR).pack(anchor="w", padx=18, pady=(15, 16))
@@ -443,7 +495,7 @@ class RoomWindow:
         header.pack(fill="x", padx=26, pady=(19, 16))
         title_row = tk.Frame(header, bg=SURFACE)
         title_row.pack(fill="x")
-        self.details_button = button(title_row, "群聊详情", self.toggle_details, icon="people", compact=True)
+        self.details_button = button(title_row, "聊天详情", self.toggle_details, icon="people", compact=True)
         self.details_button.pack(side="right", padx=(8, 0))
         self.export_button = button(title_row, "导出记录", self.download_history, icon="download", compact=True)
         self.export_button.pack(side="right", padx=(12, 0))
@@ -475,6 +527,18 @@ class RoomWindow:
         else:
             self.timeline = Timeline(main, self.suggest, options=self.preferences, own_name=self.local_name)
         self.timeline.pack(fill="both", expand=True)
+        from room_talk import Talk
+        page=self.shell.pages['talk']
+        self.talk=Talk(self,page,button)
+        if self.preferences['wallpaper']:
+            self.talk.timeline=WallpaperTimeline(page,None,options=self.preferences,own_name=self.local_name,
+                                                describe_call=describe_call)
+        else:
+            self.talk.timeline=Timeline(page,None,options=self.preferences,own_name=self.local_name,talk=True)
+        self.talk.timeline.pack(fill='both',expand=True)
+        self.toggle_details()
+        from room_home import Home
+        self.shell.home=Home(self,self.shell.pages['home'])
 
     @staticmethod
     def listbox(parent, height, expand=False):
@@ -485,8 +549,13 @@ class RoomWindow:
                              activestyle="none", relief="flat", highlightthickness=0, borderwidth=0,
                              selectborderwidth=0, exportselection=False)
         scroll = ttk.Scrollbar(row, orient="vertical", command=listing.yview)
-        listing.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
+        def update_scroll(first,last):
+            if float(first)<=0 and float(last)>=1:
+                scroll.pack_forget()
+            elif not scroll.winfo_manager():
+                scroll.pack(side="right",fill="y",before=listing)
+            scroll.set(first,last)
+        listing.configure(yscrollcommand=update_scroll)
         listing.pack(side="left", fill="both", expand=True)
         return listing
 
@@ -502,7 +571,9 @@ class RoomWindow:
         self.conversation_caption.pack(side="left",padx=8)
         self.round_input = ttk.Entry(routing, textvariable=self.rounds, width=6)
         tools = tk.Frame(panel, bg=SURFACE)
-        tools.pack(fill="x", padx=26, pady=(0, 5))
+        self.chat_tools=tools
+        self.options_button=ttk.Button(routing,command=self.toggle_chat_tools)
+        self.options_button.pack(side='right')
         from room_material_ui import ChatSwitch,ComposerTools
         tools.columnconfigure(0,weight=0); tools.columnconfigure(1,weight=0)
         for index,(title,var,attribute) in enumerate((('工作模式 / Agent',self.work_mode,'work_switch'),('联网搜索',self.web_search,'web_toggle'),('允许 Codex 改文件',self.allow_edit,'edit_toggle'),('附近期群聊给模型',self.share_history,'share_toggle'))):
@@ -512,6 +583,7 @@ class RoomWindow:
             setattr(self,attribute,switch)
         card = tk.Frame(panel,bg=BACKGROUND,highlightbackground=LINE,highlightcolor=ACCENT,highlightthickness=1)
         card.pack(fill="x",padx=26,pady=(3,0))
+        self.chat_card=card
         input_box = tk.Frame(card, bg=BACKGROUND, padx=0, pady=0)
         input_box.pack(fill="x", padx=8,pady=(6,0))
         self.composer = tk.Text(
@@ -539,6 +611,13 @@ class RoomWindow:
         self.pause_button.pack(side="right", padx=6)
         label(panel, size=8, color=MUTED, textvariable=self.activity).pack(fill="x", padx=22, pady=(0, 7))
 
+    def toggle_chat_tools(self):
+        if self.chat_tools.winfo_manager():
+            self.chat_tools.pack_forget()
+        else:
+            self.chat_tools.pack(fill='x',padx=26,pady=(0,5),before=self.chat_card)
+        self.update_controls()
+
     def toggle_details(self):
         if self.details_visible:
             self.detail_container.pack_forget(); self.details_visible=False
@@ -546,14 +625,15 @@ class RoomWindow:
             self.detail_container.pack(side="right",fill="y",before=self.chat_main); self.details_visible=True
 
     def download_history(self, parent=None):
+        ordinary=self.shell.active=='talk'
         destination = filedialog.asksaveasfilename(
-            parent=parent or self.root, title=tr("导出当前群聊的完整记录"), initialfile=export_filename(self.current_room.name),
+            parent=parent or self.root, title=tr("导出记录" if ordinary else "导出当前群聊的完整记录"), initialfile=export_filename(self.current_room.name),
             defaultextension=".md", filetypes=[("Markdown", "*.md"), ("文本 / Text", "*.txt"), ("JSON", "*.json")],
         )
         if not destination:
             return
         try:
-            count = export_chat(self.store, self.current_room, destination)
+            count = export_chat(self.store, self.current_room, destination,talk_only=ordinary)
         except (OSError, ValueError, sqlite3.Error) as error:
             messagebox.showerror(tr("导出未完成"), tr(str(error)), parent=self.root)
             return
@@ -564,26 +644,46 @@ class RoomWindow:
         return self.current_room.directory
 
     def load_room(self):
-        self.room_title.set(self.current_room.name)
+        self.room_title.set(self.display_name(self.current_room))
         self.project.set(self.directory or "未关联项目目录")
         self.timeline.load(self.store.recent(self.current_room.id))
         self.draw_rooms()
         self.refresh_connections()
 
+    def toggle_search(self):
+        if self.filter_row.winfo_manager():
+            self.query.set('')
+            self.filter_row.pack_forget()
+            self.room_list.focus_set()
+        else:
+            self.filter_row.pack(fill='x',padx=16,pady=(0,6),before=self.room_list.master)
+            self.search_box.focus_set()
+
+    def display_name(self,room):
+        if self.sessions.pending(room.id):
+            return tr('未命名聊天')+((' · '+room.name.rsplit(' · ',1)[1]) if ' · ' in room.name else '')
+        return room.name
+
     def draw_rooms(self):
-        self.rooms = self.store.rooms()
-        self.room_list.delete(0, "end")
-        for index, room in enumerate(self.rooms):
-            self.room_list.insert("end", "  " + room.name)
+        self.rooms = self.sessions.ordered()
+        term=self.query.get().strip().casefold()
+        self.visible_rooms=[r for r in self.rooms if term in self.display_name(r).casefold()]
+        self.room_list.delete(*self.room_list.get_children())
+        for index, room in enumerate(self.visible_rooms):
+            name=self.display_name(room)
+            self.room_list.insert('','end',iid=str(index),values=('  '+name,))
             if room.id == self.current_room.id:
-                self.room_list.selection_set(index)
-                self.room_list.see(index)
+                self.room_list.selection_set(str(index))
+                self.room_list.focus(str(index))
+                self.room_list.see(str(index))
 
     def activate_room(self, room):
         if self.running or room.id == self.current_room.id:
             return
         self.drafts[self.current_room.id] = self.composer.get("1.0", "end-1c")
+        self.shell.leave_session()
         self.current_room = room
+        self.work_mode.set(False)
         self.rounds.set(str(self.preferences["default_rounds"]))
         self.store.set_settings(active_room=room.id)
         self.recipient.set(ALL_MEMBERS)
@@ -593,33 +693,54 @@ class RoomWindow:
             self.lan_window.window.destroy()
         self.activity.set("就绪")
         self.load_room()
+        self.shell.home.refresh()
         self.suggest(self.drafts.get(room.id, ""))
 
     def pick_room(self, _event=None):
-        if selected := self.room_list.curselection():
-            self.activate_room(self.rooms[selected[0]])
+        if not self.running and (selected := self.room_list.selection()):
+            room=self.visible_rooms[int(selected[0])]
+            self.activate_room(room)
+            self.shell.switch(self.sessions.drafts.get(room.id,{}).get('page',self.sessions.mode(room.id)))
 
     def room_name(self, initial=""):
-        name = simpledialog.askstring("群聊名称", "请输入群聊名称", initialvalue=initial, parent=self.root)
+        name = simpledialog.askstring(tr("重命名"),tr("聊天标题"), initialvalue=initial, parent=self.root)
         if name is None:
             return ""
         name = " ".join(name.split())
         if not 1 <= len(name) <= 36:
-            self.activity.set("群名需为 1–36 个字符。")
+            self.activity.set("聊天标题需为 1–36 个字符。")
             return ""
-        if any(room.name.casefold() == name.casefold() and room.name != initial for room in self.rooms):
-            self.activity.set("已有同名群聊，请换个名字。")
+        if any(self.display_name(r).casefold()==name.casefold() and r.id!=self.current_room.id for r in self.rooms):
+            self.activity.set("已有同名聊天。")
             return ""
         return name
 
     def new_room(self):
-        if not self.running and (name := self.room_name()):
-            self.activate_room(self.store.add_room(name))
+        if self.running: return
+        from room_auto import AUTO
+        self.query.set('')
+        key=self.current_room.id
+        if (not self.sessions.pending(key) or self.store.latest_message(key) or self.shell.home.content().strip()
+                or self.composer.get('1.0','end-1c').strip() or self.material_ui.items
+                or self.agent_window or self.shell.flow_panel or self.sessions.drafts.get(key)
+                or (self.talk.key==key and self.talk.text())
+                or (self.shell.auto_panel and self.shell.auto_panel.entry.get('1.0','end-1c').strip())):
+            self.activate_room(self.sessions.create())
+        self.shell.home.set_mode(AUTO)
+        self.shell.show('home')
+
+    def session_started(self,mode,topic,log=None):
+        self.current_room=self.sessions.started(self.current_room,mode,topic,log)
+        self.room_title.set(self.display_name(self.current_room))
+        home=self.shell.home
+        if home.mode==list(self.shell.switches).index(mode) and (home.content().strip()==topic or home.content().strip()==topic.partition('\n\n')[0].strip()):
+            home.entry.delete('1.0','end')
+            home.template=None
+        self.draw_rooms()
 
     def rename_room(self):
-        if not self.running and (name := self.room_name(self.current_room.name)):
-            self.current_room = replace(self.current_room, name=name)
-            self.store.update_room(self.current_room)
+        if not self.running and (name := self.room_name(self.display_name(self.current_room))):
+            self.current_room = self.sessions.rename(self.current_room,name)
             self.room_title.set(name)
             self.draw_rooms()
             self.publish_room(self.current_room.id)
@@ -641,6 +762,9 @@ class RoomWindow:
             self.member_list.insert("end", f"{member.name}  ·  {detail}")
         names = (ALL_MEMBERS, HUMAN_ONLY, *(member.name for member in self.members))
         self.recipient_picker.configure(values=names)
+        if self.shell.active=='home': self.shell.home.refresh()
+        if self.shell.active=='auto': self.shell.auto_panel.refresh()
+        if self.shell.active=='talk': self.talk.refresh()
         if self.recipient.get() not in names:
             self.recipient.set(ALL_MEMBERS)
         mode = self.store.setting("search_mode", "codex")
@@ -669,7 +793,10 @@ class RoomWindow:
             details = {**(details or {}), "display_name":custom or tr("你"), "avatar_asset":asset}
         message = self.store.add(room_id, author, body, recipients, details=details)
         if room_id == self.current_room.id:
+            if author=='你': self.session_started('talk' if message.details.get('talk') else 'chat',body)
             self.timeline.add(message)
+            if self.shell.active=='talk' and (message.details.get('talk') or message.details.get('public_note')):
+                self.talk.timeline.add(message)
         self.publish_room(room_id)
         return message
 
@@ -685,7 +812,7 @@ class RoomWindow:
             return
         roster = self.members if room_id == self.current_room.id else load_members(self.store, room_id, self.active_profile())
         self.lan.publish(room_id, {
-            "name": room.name,
+            "name": self.sessions.shared_name(room),
             "host_name": self.local_name(room_id),
             "members": [f"{member.name} · {member.model or '本机代理'}" for member in roster],
             "status": self.activity.get() if room_id == self.current_room.id else "已连接",
@@ -774,6 +901,7 @@ class RoomWindow:
         return "break"
 
     def update_controls(self):
+        if hasattr(self,'talk') and self.shell.active=='talk': self.talk.status()
         if hasattr(self,"material_ui"): self.material_ui.refresh()
         if hasattr(self,"work_switch"): self.work_switch.configure(state="disabled" if self.running else "normal")
         self.conversation_caption.configure(text=tr('持续交流 · 主持已开启' if self.preferences['moderator_enabled'] else '持续交流 · 无主持'))
@@ -786,8 +914,9 @@ class RoomWindow:
         paused = self.discussing and self.control.paused
         self.edit_toggle.configure(state="normal" if editable else "disabled")
         self.share_toggle.configure(state="normal" if shareable else "disabled")
-        for control in (self.pick, self.members_button, self.connections_button, self.new_button,
-                        self.rename_button, self.room_list, self.round_input):
+        self.room_list.state(['disabled' if self.running else '!disabled'])
+        for control in (self.pick, self.members_button, self.connections_button,
+                        self.rename_button, self.round_input):
             control.configure(state="disabled" if self.running else "normal")
         self.recipient_picker.configure(state="disabled" if self.running else "readonly")
         self.send_button.configure(
@@ -796,6 +925,16 @@ class RoomWindow:
         )
         self.discuss_button.configure(state="normal" if recipients and not self.running else "disabled")
         controllable = self.discussing and not self.control.stopped and not self.control.finished
+        if controllable:
+            self.discuss_button.pack_forget()
+            self.stop_button.pack(side='right')
+            self.pause_button.pack(side='right',padx=6)
+        else:
+            self.stop_button.pack_forget()
+            self.pause_button.pack_forget()
+            self.discuss_button.pack(side='right',padx=6)
+        active=sum(bool(v.get()) for v in (self.work_mode,self.web_search,self.allow_edit,self.share_history))
+        self.options_button.configure(text=tr('对话选项')+(f' · {active}' if active else '')+('  ▴' if self.chat_tools.winfo_manager() else '  ▾'))
         self.stop_button.configure(state="normal" if controllable else "disabled")
         self.pause_button.configure(
             text=tr("继续讨论" if paused else "我来发言"), state="normal" if controllable else "disabled",
@@ -906,7 +1045,7 @@ class RoomWindow:
         if edit and not (directory and Path(directory).is_dir()):
             self.activity.set("允许修改时，请先选择项目目录。")
             return
-        history = self.store.recent(room_id, 30)
+        history = [m for m in self.store.recent(room_id, 30) if not m.details.get('talk')]
         share = self.share_history.get()
         search = self.web_search.get()
         self.append_message(
@@ -937,8 +1076,9 @@ class RoomWindow:
             daemon=True,
         ).start()
 
-    def dispatch(self, text, targets, history, directory, edit, share, rounds, executable, search_config, control, materials="", images=()):
+    def dispatch(self, text, targets, history, directory, edit, share, rounds, executable, search_config, control, materials="", images=(),talk=False):
         def emit(event, author, body, details):
+            if talk: details={**details,'talk':True,'talk_model':talk}
             self.results.put((event, author, body, details))
 
         status = "请求未完成"
@@ -985,25 +1125,36 @@ class RoomWindow:
             emit("done", "", status, {})
 
     def poll(self):
+        self.shell.refresh_api_badge()
+        if self.shell.active=='talk': self.talk.status()
+        if self.shell.active=='home': self.shell.home.update_audience()
         room_id = self.current_room.id
         for _ in range(20):
             try: model_id,state,detail=self.local_models.events.get_nowait()
             except queue.Empty: break
             if state=='running': self.sync_local_connections()
+            if detail and self.shell.api_panel:
+                self.shell.api_panel.status.set(detail)
             if detail and self.settings_window and self.settings_window.window.winfo_exists():
                 self.settings_window.local_panel.status.set(detail)
         if not self.running:
             try: incoming=self.interop.inbox.get_nowait()
             except queue.Empty: incoming=None
             if incoming and messagebox.askyesno(tr('外部软件草稿'),tr('将本机接口收到的草稿载入输入框？不会自动发送或执行。')+'\n\n'+incoming['message'][:500],parent=self.root):
-                self.composer.delete('1.0','end'); self.composer.insert('1.0',incoming['message']); self.work_mode.set(incoming['kind']=='task')
+                if incoming['kind']=='workflow':
+                    self.shell.show('flow')
+                    self.shell.flow_panel.draft(incoming['message'])
+                else:
+                    self.composer.delete('1.0','end'); self.composer.insert('1.0',incoming['message']); self.work_mode.set(incoming['kind']=='task')
         for _ in range(24):
             try:
                 room, name, text = self.lan.inbox.get_nowait()
             except queue.Empty:
                 break
             author = "访客 · " + name
-            self.append_message(room, author, text, details={"public_note": True})
+            ordinary=(room!=room_id or not self.discussing) and (
+                (room==room_id and self.shell.active=='talk') or self.sessions.mode(room)=='talk')
+            self.append_message(room, author, text, details={"public_note": True,"talk":ordinary})
             if room == room_id and self.discussing:
                 self.control.add_human(author, text)
         if self.lan.guests(room_id) != self.online_guests:
@@ -1015,6 +1166,7 @@ class RoomWindow:
                     self.append_message(room_id, author, reply, details=details)
                 elif event == "agent_inventory":
                     self.detected_agents = reply
+                    if self.shell.flow_panel: self.shell.flow_panel.refresh()
                     if self.settings_window and self.settings_window.window.winfo_exists():
                         self.settings_window.connection.agent_results = reply
                         self.settings_window.connection.draw_agents()
@@ -1036,6 +1188,8 @@ class RoomWindow:
             tr("关闭房间"), tr("还有回复正在生成。关闭房间会结束本地等待，确定关闭？"), parent=self.root,
         ):
             return
+        if self.shell.flow_panel: self.shell.flow_panel.stop()
+        if self.shell.auto_panel: self.shell.auto_panel.stop()
         if self.agent_window: self.agent_window.shutdown()
         self.control.stop()
         self.root.after_cancel(self.poll_job)
@@ -1069,6 +1223,9 @@ def main():
 
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) >= 2 and sys.argv[1] == '--terminal':
+        from room_terminal import main as terminal_main
+        raise SystemExit(terminal_main(sys.argv[2:]))
     if len(sys.argv) == 3 and sys.argv[1] == '--self-test':
         os.environ['MODELROOM_SELFTEST_REPORT'] = str(Path(sys.argv[2]).resolve())
         from room_selftest import main as diagnostic_main

@@ -28,6 +28,7 @@ with TemporaryDirectory(dir=WORK) as directory:
     root=tk.Tk(); root.attributes('-alpha',0)
     errors=[]; root.report_callback_exception=lambda *args:errors.append(args)
     app=RoomWindow(root,store)
+    app.shell.show('chat')
     first=app.current_room
     other=store.add_room('Other room')
     source=directory/'source.jpg'

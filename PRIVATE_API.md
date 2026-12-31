@@ -1,6 +1,24 @@
 # Private local interface / 本机私有互通接口
 
-Version: v1, experimental. 本接口只供你自己的本机软件对接，默认关闭，不是公网服务或 MCP 服务。
+## v2.0.0-beta.6 · MCP
+
+在协作编排的「成员与接入」开启收件箱，复制连接信息。将 base_url 和 token 分别放入外部 MCP 客户端的临时环境变量 MODELROOM_URL、MODELROOM_TOKEN。用本机 Python 3.11+ 启动随包提供的 room_flow_mcp.py。仅这个可选的独立桥接程序需要 Python，Windows 主程序不需要。重新开启后更新地址与令牌，复制后清理剪贴板。
+
+Enable the local inbox under Orchestration → Integrations. Configure a trusted stdio MCP host to launch the following process with fresh per-session environment values. Avoid storing actual tokens in files.
+
+~~~json
+{"command":"python","args":["/absolute/path/room_flow_mcp.py"],"env":{"MODELROOM_URL":"<base_url>","MODELROOM_TOKEN":"<token>"}}
+~~~
+
+- `workflow_status({})` returns the phase from GET /v1/status. It omits goals and results.
+- `workflow_draft({"goal":"Prepare a test plan"})` posts a draft to /v1/inbox with kind workflow. Acceptance means queued. The local user must import, start and approve it. A busy room defers drafts. No remote approval, execution, stop or result access.
+- To use a client tool as a worker, choose **MCP · stdio**. Enter a trusted absolute executable with fixed arguments such as `["C:/Tools/python.exe","C:/Tools/local_server.py"]` and an exact tool name. Supply a JSON object at handoff, check the program and arguments and approve once. A trusted server can use your account permissions. No OS isolation. The first page of tools/list must contain the tool. Text only, 120 s timeout, 1 MiB per line, 64,000 characters for returned text. No automatic retries or approval.
+- 作为客户端，在执行者中选 MCP · stdio，填本机可信程序及固定参数的 JSON 数组和工具名。收到交接时填写参数对象，核对并批准。本机程序可使用当前用户权限。结果只取文字，分享给后续成员前需核准。
+
+## Loopback HTTP
+
+
+Version: v1, experimental. 本接口只供你自己的本机软件对接，默认关闭，仅限本机。可用独立的 MCP 桥接程序。
 
 在「设置 → 通用 → 私有接口」或聊天框＋菜单开启，然后点击「复制连接信息（含密钥）」。获取 `base_url` 和 `token`；不要把 token 放进截图、GitHub、URL 查询参数或日志。每次重新开启都会重新生成 token。
 

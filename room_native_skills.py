@@ -18,11 +18,16 @@ DEFINITIONS=(
 def native_skills():
     return [{'name':name,'description':description,'instructions':instructions,'keywords':list(words),'tools':list(tools),'native':True} for name,description,instructions,words,tools in DEFINITIONS]
 
-def choose_skills(topic,manual=(),automatic=True):
+def choose_skills(topic,manual=(),automatic=True,installed=()):
     selected=list(manual); known={s['name'] for s in selected}; lower=topic.casefold()
     if automatic:
-        for skill in native_skills():
-            if skill['name'] not in known and any(word in lower for word in skill['keywords']): selected.append(skill)
+        for skill in (*native_skills(), *installed):
+            if not isinstance(skill,dict) or not isinstance(skill.get('name'),str): continue
+            keywords=skill.get('keywords',[])
+            if not isinstance(keywords,list): keywords=[]
+            terms=[skill['name'],*keywords]
+            if skill['name'] not in known and any(isinstance(word,str) and len(word.strip())>=2 and word.casefold() in lower for word in terms):
+                selected.append(skill); known.add(skill['name'])
     return selected[:8]
 
 def parse_command(text):

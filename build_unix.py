@@ -31,7 +31,7 @@ def download(url, digest, path):
 
 def desktop(exec_path='ModelRoom'):
     return ('[Desktop Entry]\nType=Application\nName=Model Room Beta\n'
-            'Comment=Group chat for people and multiple AI models\n'
+            'Comment=Multi-model Agent workspace and group chat\n'
             f'Exec={exec_path}\nIcon=modelroom-beta\nTerminal=false\nCategories=Utility;\n')
 
 
@@ -48,12 +48,14 @@ def build(target):
         command = [sys.executable,'-m','PyInstaller','--noconfirm','--clean','--onedir',
                    '--name','ModelRoom','--distpath',str(temp/'dist'),'--workpath',str(temp/'work'),
                    '--specpath',str(temp),'--paths',str(ROOT),'--hidden-import','room_selftest',
+                   '--hidden-import','room_terminal',
                    '--collect-all','certifi','--collect-all','cryptography','--collect-all','PIL',
                    '--hidden-import','PIL._imagingtk',
                    '--copy-metadata','Pillow','--copy-metadata','cryptography']
         resources = ['translations.json','lan_room.html','licenses','LICENSE','THIRD_PARTY_NOTICES.md',
                      *[p.name for p in ROOT.glob('README*.md')],
-                     *[p.name for p in ROOT.glob('PERSONALITIES*.md')], 'examples', 'packaging', 'BETA_NOTES.md', 'TESTING.md']
+                     *[p.name for p in ROOT.glob('PERSONALITIES*.md')], *[p.name for p in ROOT.glob('LINUX-BETA*.md')],
+                     'examples', 'packaging', 'BETA_NOTES.md', 'TESTING.md']
         for name in resources:
             destination = name if (ROOT/name).is_dir() else '.'
             command += ['--add-data',str(ROOT/name)+os.pathsep+destination]
@@ -90,6 +92,9 @@ def build(target):
             launcher = deb/'usr/bin/modelroom-beta'
             launcher.write_text('#!/bin/sh\nexec /opt/modelroom-beta/ModelRoom "$@"\n')
             launcher.chmod(0o755)
+            terminal_launcher = deb/'usr/bin/modelroom-terminal'
+            terminal_launcher.write_text('#!/bin/sh\nexec /opt/modelroom-beta/ModelRoom --terminal "$@"\n')
+            terminal_launcher.chmod(0o755)
             (deb/'usr/share/applications').mkdir(parents=True)
             (deb/'usr/share/applications/modelroom-beta.desktop').write_text(desktop('modelroom-beta'))
             (deb/'usr/share/icons/hicolor/256x256/apps').mkdir(parents=True)
@@ -100,13 +105,13 @@ def build(target):
                 if (ROOT/name).is_file():
                     shutil.copy2(ROOT/name,docs/name)
             (deb/'DEBIAN').mkdir()
-            deb_version=VERSION.replace('-beta.','~beta.')
+            deb_version=VERSION.replace('-beta.','~beta.').replace('-dev.','~dev.')
             (deb/'DEBIAN/control').write_text(
                 f'Package: model-room-beta\nVersion: {deb_version}\nSection: utils\nPriority: optional\nArchitecture: amd64\n'
                 'Maintainer: MartZenTec.Co., Ltd\n'
                 'Depends: libc6 (>= 2.35), libx11-6, libxext6, libxrender1, libxft2, libfontconfig1, libxss1, libxcb1, zlib1g\n'
                 'Homepage: https://github.com/MartZenTec-Co-Ltd/Model-Room\n'
-                'Description: Group chat for people and multiple AI models\n'
+                'Description: Multi-model Agent workspace and group chat\n'
                 ' Includes Python, Tcl/Tk, Pillow and the application runtime.\n')
             run('dpkg-deb','--root-owner-group','--build',deb,release/f'model-room-beta_{deb_version}_amd64.deb')
             arch, minimum = 'x86_64','glibc 2.35; desktop X11 or XWayland'
@@ -118,7 +123,7 @@ def build(target):
             app = renamed
             plist = app/'Contents/Info.plist'
             data = plistlib.loads(plist.read_bytes())
-            data.update(CFBundleShortVersionString=VERSION.split('-')[0],CFBundleVersion='18001',LSMinimumSystemVersion='15.0',
+            data.update(CFBundleShortVersionString=VERSION.split('-')[0],CFBundleVersion='20004',LSMinimumSystemVersion='15.0',
                         NSHighResolutionCapable=True,NSHumanReadableCopyright='MIT · MartZenTec.Co., Ltd')
             plist.write_bytes(plistlib.dumps(data))
             run('codesign','--force','--deep','--sign','-',app)

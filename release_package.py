@@ -14,7 +14,7 @@ def public_files(source):
     root_names = {"LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "CONTRIBUTING.md", "RELEASE_NOTES.md",
                   ".gitignore", ".gitattributes", "ModelRoom.ico", "translations.json", "lan_room.html", "requirements.txt", "requirements-build.txt", "BETA_NOTES.md", "TESTING.md", "AGENTS.md", "PRIVATE_API.md"}
     for path in sorted(source.iterdir()):
-        if path.is_file() and (path.name in root_names or path.suffix in {".py", ".ps1", ".cs"} or path.name.startswith(("README", "PERSONALITIES"))):
+        if path.is_file() and (path.name in root_names or path.suffix in {".py", ".ps1", ".cs", ".sh"} or path.name.startswith(("README", "PERSONALITIES", "LINUX-BETA"))):
             yield path
     for name in (".github", "licenses", "examples", "tests", "packaging"):
         for path in sorted((source/name).rglob("*")):
@@ -44,7 +44,10 @@ def package(source, executable, output):
     windows_zip = output/f"ModelRoom-v{VERSION}-Windows-x64.zip"
     with ZipFile(windows_zip, "w", ZIP_DEFLATED) as archive:
         archive.write(target, filename)
+        archive.write(source/'room_flow_mcp.py','room_flow_mcp.py')
         for path in source.glob("README*.md"):
+            archive.write(path, path.name)
+        for path in source.glob("LINUX-BETA*.md"):
             archive.write(path, path.name)
         for path in source.glob('PERSONALITIES*.md'):
             archive.write(path,path.name)

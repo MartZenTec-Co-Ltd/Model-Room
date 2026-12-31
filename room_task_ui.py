@@ -1,10 +1,11 @@
 """Windows-first task workbench; approval events are handled only on the local Tk UI."""
-import json,queue,threading,tkinter as tk
+import json,os,queue,threading,tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from room_locale import tr
 from room_controls import ToggleSwitch
+import room_style as p
 from room_core import CODEX,ReplyError,data_dir
 from room_group import snapshot_targets,Member,Target
 from room_providers import ask_profile
@@ -25,18 +26,25 @@ class TaskWindow:
         self.workspace=tk.StringVar(value=room.directory or ''); self.summary=tk.StringVar(); self.executor=tk.StringVar()
         self.session_file=None
         self.steps=tk.StringVar(value='12'); self.parallel=tk.StringVar(value='2'); self.phase=tk.StringVar(value=tr('就绪'))
-        self.tool_flags={tool:tk.BooleanVar(value=tool in {'list_files','read_file','write_file','create_folder','create_presentation','open_file','create_document'}) for tool in ('list_files','read_file','write_file','run_command','fetch_url','create_folder','create_presentation','open_file','capture_screen','create_document','desktop_inspect','desktop_action')}
+        self.tool_flags={tool:tk.BooleanVar(value=tool in {'list_files','read_file','write_file','fetch_url','search_skills','install_skill','create_folder','create_presentation','open_file','create_document'}) for tool in ('list_files','read_file','write_file','run_command','fetch_url','search_skills','install_skill','create_folder','create_presentation','open_file','capture_screen','create_document','desktop_inspect','desktop_action')}
         modes=ttk.Frame(self.window,padding=(16,9)); modes.pack(fill='x')
         from room_locale import EnumCombo
-        ttk.Label(modes,text=tr('工作模式')).pack(side='left',padx=(0,9))
+        ttk.Label(modes,textvariable=room.room_title,font=(p.FONT,13,'bold'),width=19).pack(side='left',padx=(0,9))
         self.permission_picker=EnumCombo(modes,textvariable=self.permission,values=('计划 / 只读','执行 / 逐次核准'),state='readonly',width=22)
         self.permission_picker.pack(side='left')
-        ttk.Button(modes,text=tr('使用本计划执行'),command=self.use_plan).pack(side='right')
-        self.header=ttk.Frame(self.window,padding=(20,12)); self.header.pack(fill='x')
-        ttk.Label(self.header,text=tr('Administrator · 核准权在本机用户'),font=('',13,'bold')).pack(anchor='w')
-        ttk.Label(self.header,text=tr('协商 → 指定模型总结 → 指定模型执行 → 本机核准 → 观察结果')).pack(anchor='w',pady=4)
+        self.use_plan_button=ttk.Button(modes,text=tr('使用本计划执行'),command=self.use_plan)
+        style=ttk.Style(self.window)
+        style.configure('StartTask.TButton',background=p.ACCENT,foreground='white',font=(p.FONT,10,'bold'),padding=(18,9))
+        style.map('StartTask.TButton',background=[('disabled',p.BACKGROUND),('active',p.blend(p.ACCENT,'#000000',.12))],
+                  foreground=[('disabled',p.MUTED),('active','white')])
+        self.header=ttk.Frame(self.window,padding=(16,0,16,10)); self.header.pack(fill='x')
+        ttk.Button(self.header,text=tr('选择工作区'),command=self.choose_workspace).pack(side='left')
+        ttk.Label(self.header,textvariable=self.workspace,width=1).pack(side='left',padx=9,fill='x',expand=True)
+        ttk.Button(self.header,text=tr('工具与成员'),command=self.toggle_tools).pack(side='right')
+        ttk.Label(self.header,textvariable=self.executor,width=20,anchor='e').pack(side='right',padx=8)
         panes=ttk.Panedwindow(self.window,orient='horizontal'); panes.pack(fill='both',expand=True,padx=14)
-        sidebar=ttk.Frame(panes); right=ttk.Frame(panes); panes.add(sidebar,weight=1); panes.add(right,weight=3)
+        sidebar=ttk.Frame(panes); right=ttk.Frame(panes); panes.add(right,weight=3)
+        self.panes,self.sidebar=panes,sidebar
         scroll=ttk.Scrollbar(sidebar,orient='vertical'); scroll.pack(side='right',fill='y')
         canvas=tk.Canvas(sidebar,width=300,highlightthickness=0,yscrollcommand=scroll.set); canvas.pack(fill='both',expand=True)
         scroll.configure(command=canvas.yview)
@@ -47,9 +55,10 @@ class TaskWindow:
         ttk.Entry(left,textvariable=self.workspace).pack(fill='x',pady=3)
         ttk.Button(left,text=tr('选择项目目录'),command=self.choose_workspace).pack(anchor='e')
         ttk.Label(left,text=tr('电脑操作目标窗口')).pack(anchor='w',pady=(8,2))
-        self.desktop_picker=ttk.Combobox(left,textvariable=self.desktop_selection,state='readonly'); self.desktop_picker.pack(fill='x')
-        ttk.Button(left,text=tr('刷新可选窗口'),command=self.refresh_desktop).pack(anchor='e',pady=3)
-        ttk.Label(left,text=tr('电脑操作默认关闭；只能操作你选择的窗口，仍须逐次核准。'),wraplength=260).pack(anchor='w')
+        self.desktop_picker=ttk.Combobox(left,textvariable=self.desktop_selection,state='readonly' if os.name=='nt' else 'disabled'); self.desktop_picker.pack(fill='x')
+        ttk.Button(left,text=tr('刷新可选窗口'),command=self.refresh_desktop,state='normal' if os.name=='nt' else 'disabled').pack(anchor='e',pady=3)
+        desktop_note='电脑操作默认关闭；只能操作你选择的窗口，仍须逐次核准。' if os.name=='nt' else '本平台暂不支持窗口控件操作；文件和命令工具仍可逐项核准。'
+        ttk.Label(left,text=tr(desktop_note),wraplength=260).pack(anchor='w')
         ttk.Label(left,text=tr('参与协商的 Agent')).pack(anchor='w',pady=(10,3))
         self.roster=tk.Listbox(left,height=4,selectmode='extended',exportselection=False); self.roster.pack(fill='x')
         self.refresh_targets()
@@ -61,9 +70,11 @@ class TaskWindow:
         row=ttk.Frame(left); row.pack(fill='x')
         ttk.Label(row,text=tr('协商并发数')).pack(side='left'); ttk.Entry(row,textvariable=self.parallel,width=5).pack(side='right')
         ttk.Label(left,text=tr('可申请的工具（每次仍须核准）')).pack(anchor='w',pady=(12,4))
-        for tool,label in [('list_files','列目录'),('read_file','读取文件'),('write_file','写入文件'),('run_command','运行命令'),('fetch_url','联网取资料'),('create_folder','新建资料夹'),('create_presentation','生成 PPT'),('open_file','打开本机文档'),('capture_screen','截图'),('create_document','创建 Word 文档'),('desktop_inspect','查看目标窗口控件'),('desktop_action','操作目标窗口')]:
+        for tool,label in [('list_files','列目录'),('read_file','读取文件'),('write_file','写入文件'),('run_command','运行命令'),('fetch_url','联网取资料'),('search_skills','联网检索技能'),('install_skill','安装声明式技能'),('create_folder','新建资料夹'),('create_presentation','生成 PPT'),('open_file','打开本机文档'),('capture_screen','截图'),('create_document','创建 Word 文档'),('desktop_inspect','查看目标窗口控件'),('desktop_action','操作目标窗口')]:
             row=ttk.Frame(left); row.pack(fill='x',pady=2)
-            ttk.Label(row,text=tr(label)).pack(side='left'); ToggleSwitch(row,variable=self.tool_flags[tool]).pack(side='right')
+            ttk.Label(row,text=tr(label)).pack(side='left')
+            switch=ToggleSwitch(row,variable=self.tool_flags[tool]); switch.pack(side='right')
+            if os.name!='nt' and tool in {'desktop_inspect','desktop_action'}: switch.set_enabled(False)
         row=ttk.Frame(left); row.pack(fill='x',pady=(8,0))
         ttk.Label(row,text=tr('原生技能自动匹配')).pack(side='left'); ToggleSwitch(row,self.auto_skills).pack(side='right')
         ttk.Label(left,text=tr('Skill / 声明式插件')).pack(anchor='w',pady=(10,3))
@@ -73,9 +84,14 @@ class TaskWindow:
         ttk.Button(row,text=tr('查看技能'),command=self.inspect_skill).pack(side='left',padx=4)
         ttk.Label(left,text=tr('本版插件为 MD / JSON 指令包，不运行插件代码。'),wraplength=270).pack(anchor='w')
         self.load_saved_skills()
-        ttk.Label(right,text=tr('任务目标')).pack(anchor='w')
-        self.task=tk.Text(right,height=4,wrap='word'); self.task.pack(fill='x',pady=4)
-        self.task.insert('1.0',tr('先讨论方案，再在项目目录创建一个简单的说明文件。'))
+        heading=ttk.Frame(right)
+        heading.pack(fill='x')
+        ttk.Label(heading,text=tr('任务目标')).pack(side='left')
+        if os.name=='nt':
+            ttk.Button(heading,text=tr('桌面输入'),command=self.desktop_message).pack(side='right')
+        self.task=tk.Text(right,height=3,width=1,wrap='word',padx=14,pady=12,bd=0,font=(p.FONT,11),
+                          highlightthickness=1,highlightcolor=p.ACCENT,highlightbackground=p.LINE)
+        self.task.pack(fill='x',pady=4)
         tabs=ttk.Notebook(right); tabs.pack(fill='both',expand=True,pady=(6,0))
         history=ttk.Frame(tabs); approval=ttk.Frame(tabs); tabs.add(history,text=tr('任务过程')); tabs.add(approval,text=tr('等待核准 / 修改差异'))
         self.tabs=tabs; self.approval_page=approval
@@ -86,19 +102,28 @@ class TaskWindow:
         row=ttk.Frame(approval); row.pack(fill='x',pady=5)
         self.approve_button=ttk.Button(row,text=tr('核准本次操作'),command=lambda:self.decide(True),state='disabled'); self.approve_button.pack(side='right')
         self.reject_button=ttk.Button(row,text=tr('拒绝并反馈'),command=lambda:self.decide(False),state='disabled'); self.reject_button.pack(side='right',padx=6)
-        ttk.Separator(self.window).pack(fill='x',pady=(10,0))
-        footer=ttk.Frame(self.window,padding=12); footer.pack(fill='x')
-        ttk.Label(footer,textvariable=self.phase,wraplength=280).pack(side='left')
-        self.start_button=ttk.Button(footer,text=tr('开始 Agent 任务'),command=self.start); self.start_button.pack(side='right')
+        footer=ttk.Frame(self.window,padding=12); footer.pack(side='bottom',fill='x',before=panes)
+        ttk.Separator(self.window).pack(side='bottom',fill='x',before=panes,pady=(8,0))
+        self.start_button=ttk.Button(footer,text=tr('开始任务'),command=self.start,style='StartTask.TButton'); self.start_button.pack(side='right')
         self.stop_button=ttk.Button(footer,text=tr('停止任务'),command=self.stop,state='disabled'); self.stop_button.pack(side='right',padx=6)
         self.demo_button=ttk.Button(footer,text=tr('流程演示（无模型调用）'),command=lambda:self.start(demo=True)); self.demo_button.pack(side='right')
-        self.write(self.transcript,tr('文件内容仅在你核准读取后提供给任务模型。命令以本机账号权限执行，请检查完整参数。自定义 CLI 和 DSH 本版仅用于原群聊；任务工作台使用 API/GGUF 或已支持只读适配的 CLI。'))
+        ttk.Label(footer,textvariable=self.phase,width=1).pack(side='left',fill='x',expand=True)
+        self.write(self.transcript,tr('在上方输入任务，开始后可在这里查看进度。请在核准前检查文件路径和命令。'))
         self.poll_job=self.window.after(80,self.poll)
+
+    def toggle_tools(self):
+        if str(self.sidebar) in self.panes.panes():
+            self.panes.forget(self.sidebar)
+        else:
+            self.panes.insert(0,self.sidebar,weight=1)
+            self.panes.sashpos(0,min(325,self.panes.winfo_width()//2))
 
     def text_panel(self,parent):
         frame=ttk.Frame(parent); frame.pack(fill='both',expand=True)
         scroll=ttk.Scrollbar(frame); scroll.pack(side='right',fill='y')
-        widget=tk.Text(frame,wrap='word',state='disabled',yscrollcommand=scroll.set,font=('Microsoft YaHei UI' if __import__('os').name=='nt' else 'TkDefaultFont',10)); widget.pack(fill='both',expand=True)
+        widget=tk.Text(frame,width=1,height=2,padx=14,pady=14,bd=0,highlightthickness=0,spacing3=4,
+                       wrap='word',state='disabled',yscrollcommand=scroll.set,font=(p.FONT,10))
+        widget.pack(fill='both',expand=True)
         scroll.configure(command=widget.yview); return widget
 
     @staticmethod
@@ -115,6 +140,13 @@ class TaskWindow:
         if self.targets:
             names=list(self.targets); self.summary.set(names[0]); self.executor.set(names[-1]); self.roster.select_set(0,'end')
 
+    def desktop_message(self):
+        from room_input_ui import InputDialog
+        if self.running or self.room.running: return
+        index=self.desktop_picker.current()
+        target=self.desktop_targets[index] if 0<=index<len(self.desktop_targets) else None
+        InputDialog(self.window,self.task.get('1.0','end-1c'),target=target)
+
     def refresh_desktop(self):
         if self.running: return
         from room_desktop import windows
@@ -128,8 +160,9 @@ class TaskWindow:
 
     def load_saved_skills(self):
         from room_native_skills import native_skills
-        try: self.skills=json.loads(self.room.store.setting('agent_skills','[]'))
-        except ValueError: self.skills=[]
+        from room_skill_catalog import library
+        self.skill_list.delete(0,'end')
+        self.skills=library(self.room.store)
         for path in sorted((Path(__file__).parent/'examples/agent-skills').glob('*.json')):
             skill=load_skill(path)
             if not any(s['name']==skill['name'] for s in self.skills): self.skills.append(skill)
@@ -146,7 +179,8 @@ class TaskWindow:
             self.write(self.review,json.dumps(skill,ensure_ascii=False,indent=2),clear=True); self.tabs.select(self.approval_page)
             if not messagebox.askyesno(tr('导入技能'),tr('将此技能保存到本机？它不会自动取得工具权限。'),parent=self.window): return
             self.skills.append(skill); self.skill_list.insert('end',skill['name'])
-            self.room.store.set_settings(agent_skills=json.dumps(self.skills,ensure_ascii=False))
+            saved=json.loads(self.room.store.setting('agent_skills','[]'))
+            self.room.store.set_settings(agent_skills=json.dumps([*saved,skill],ensure_ascii=False))
         except (OSError,ValueError) as e: self.phase.set(str(e))
 
     def inspect_skill(self):
@@ -159,6 +193,7 @@ class TaskWindow:
             steps=int(self.steps.get()); parallel=int(self.parallel.get())
             if not 1<=steps<=100 or not 1<=parallel<=4: raise ToolError('步数为 1–100，并发数为 1–4。')
             topic=self.task.get('1.0','end-1c').strip()
+            if demo and not topic: topic=tr('先讨论方案，再在项目目录创建一个简单的说明文件。')
             if not topic or len(topic)>16000: raise ToolError('任务目标为 1–16,000 字。')
             chosen=[self.targets[self.roster.get(i)] for i in self.roster.curselection()]
             if not demo and not chosen: raise ToolError('请选择参与协商的成员。')
@@ -168,10 +203,12 @@ class TaskWindow:
             planning=self.permission.get()=='计划 / 只读'
             index=self.desktop_picker.current()
             desktop=self.desktop_targets[index] if 0<=index<len(self.desktop_targets) else None
-            broker=ToolBroker(self.workspace.get(),data_dir()/'agent-audit',read_only=planning,desktop_target=desktop)
+            from room_skill_catalog import directory
+            broker=ToolBroker(self.workspace.get(),data_dir()/'agent-audit',read_only=planning,desktop_target=desktop,skill_dir=directory(self.room.store))
             tools=tuple(key for key,value in self.tool_flags.items() if value.get())
             from room_native_skills import choose_skills
-            active_skills=choose_skills(topic,[self.skills[i] for i in self.skill_list.curselection()],self.auto_skills.get())
+            from room_skill_catalog import installed
+            active_skills=choose_skills(topic,[self.skills[i] for i in self.skill_list.curselection()],self.auto_skills.get(),self.skills+installed(directory(self.room.store)))
             skills='\n\n'.join(json.dumps(s,ensure_ascii=False) for s in active_skills)
         except (ValueError,OSError) as e: self.phase.set(str(e)); return
         self.broker=broker; self.control=TaskControl(); self.pending=None
@@ -180,6 +217,7 @@ class TaskWindow:
         from uuid import uuid4
         session_dir=data_dir()/'agent-tasks'; session_dir.mkdir(parents=True,exist_ok=True)
         self.session_file=session_dir/(uuid4().hex+'.jsonl')
+        if not demo: self.room.session_started('agent',topic,self.session_file)
         self.running=self.room.running=True; self.room.update_controls(); self.start_button.configure(state='disabled'); self.demo_button.configure(state='disabled'); self.stop_button.configure(state='normal')
         if demo:
             target=Target(Member('demo','流程演示 · 无模型')); chosen=[target]; summary=executor=target
@@ -226,7 +264,10 @@ class TaskWindow:
                 kind,value=self.events.get_nowait()
                 if kind=='log':
                     self.write(self.transcript,f'[{value["stage"]}] {value["who"]}\n{value["text"]}')
-                    if value['stage']=='plan': self.last_plan=value['text']; self.last_plan_topic=self.task_snapshot
+                    if value['stage']=='plan':
+                        self.last_plan=value['text']
+                        self.last_plan_topic=self.task_snapshot
+                        self.use_plan_button.pack(side='right')
                     if self.session_file:
                         try:
                             with self.session_file.open('a',encoding='utf-8') as f: f.write(json.dumps(value,ensure_ascii=False)+'\n')
@@ -234,6 +275,7 @@ class TaskWindow:
                 elif kind=='phase': self.phase.set(tr(value))
                 elif kind=='approval':
                     if self.control.stopped.is_set(): continue
+                    if self.embedded: self.room.shell.show('agent')
                     self.pending=value; self.write(self.review,value.preview,clear=True); self.tabs.select(self.approval_page)
                     self.approve_button.configure(state='normal'); self.reject_button.configure(state='normal'); self.phase.set(tr('等待本机管理员核准'))
                 elif kind=='done':
@@ -242,6 +284,12 @@ class TaskWindow:
                     self.pending=None; self.approve_button.configure(state='disabled'); self.reject_button.configure(state='disabled')
                     self.start_button.configure(state='normal'); self.demo_button.configure(state='normal'); self.stop_button.configure(state='disabled')
                     self.write(self.transcript,value+'\nAudit: '+str(self.broker.audit))
+                    if self.tool_flags['install_skill'].get():
+                        selected={self.skills[i]['name'] for i in self.skill_list.curselection()}
+                        self.load_saved_skills()
+                        for i,skill in enumerate(self.skills):
+                            if skill['name'] in selected: self.skill_list.selection_set(i)
+                        if self.room.shell.active=='skills': self.room.shell.refresh_skills()
         except queue.Empty: pass
         self.poll_job=self.window.after(80,self.poll)
 

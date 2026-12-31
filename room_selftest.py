@@ -41,6 +41,8 @@ def run():
         app = None
         try:
             app = RoomWindow(root, store)
+            assert app.shell.active=='home'
+            app.shell.show('chat')
             app.append_message(app.current_room.id, "你", "Offline release diagnostic")
             finish = time.monotonic()+2
             while time.monotonic()<finish:
@@ -66,13 +68,77 @@ def run():
             write_secret(key_file,'offline-selftest-fixture')
             assert read_secret(key_file)=='offline-selftest-fixture'
             assert VERSION in root.title()
+            from room_llama import load_local_models
+            import struct
+            fixture=directory/'local-import.gguf'
+            fixture.write_bytes(struct.pack('<4sIQQ',b'GGUF',3,1,1)+bytes(128))
+            panel=app.settings_window.local_panel
+            assert panel.register_file(str(fixture))
+            assert panel.register_file(str(fixture))
+            assert len(panel.tree.get_children())==1 and panel.selected().path==str(fixture.resolve())
+            assert len(load_local_models(store))==1
+            app.shell.api_button.invoke()
+            root.update_idletasks()
+            quick=app.shell.api_panel
+            assert app.shell.active=='api' and quick.selected().id==panel.selected().id
+            assert not quick.api_switch.enabled and quick.api_url.get()==''
+            assert quick.capacity_picker.instate(['readonly'])
+            assert quick.mode.current()==0
+            quick.mode.current(3)
+            quick.layers.set('2')
+            assert quick.change_compute()
+            assert load_local_models(store)[0].gpu_layers==2
+            quick.mode.current(1)
+            assert quick.change_compute()
+            assert load_local_models(store)[0].compute=='cpu'
+            quick.capacity.set('32768')
+            quick.set_capacity()
+            assert load_local_models(store)[0].context==32768
+            assert not panel.api_enabled.get() and not panel.api_switch.enabled
+            from types import SimpleNamespace
+            local=panel.selected()
+            manager=panel.manager
+            assert manager.api.info()==('',())
+            manager.instances[local.id]=dict(model=local,state='running',process=SimpleNamespace(poll=lambda:None))
+            try:
+                panel.draw()
+                panel.api_switch.invoke()
+                assert panel.api_url.get().startswith('http://127.0.0.1:') and panel.api_url.get().endswith('/v1')
+                assert panel.api_id.get()==local.id and manager.api.token()
+                quick.draw()
+                assert quick.capacity_picker.instate(['disabled'])
+                assert quick.capacity.get()==str(local.context)
+                assert quick.api_full.get()==panel.api_url.get()+'/chat/completions'
+                quick.api_switch.invoke()
+                assert not quick.api_full.get()
+                panel.draw()
+                assert not panel.api_url.get() and not manager.api.token()
+            finally:
+                manager.api.remove(local.id)
+                manager.instances.pop(local.id)
+            app.shell.api_button.invoke()
+            assert app.shell.active=='chat'
+            app.settings_window.dismiss()
+            app.open_settings('localmodels')
+            assert app.settings_window.local_panel.selected().path==str(fixture.resolve())
             app.settings_window.dismiss()
             app.open_agent_workbench()
             if not app.agent_window.embedded: app.agent_window.window.attributes('-alpha',0)
             root.update()
             assert len(app.agent_window.skills)>=2
             assert app.agent_window.embedded and len(app.agent_window.skills)>=8
-            assert set(app.shell.pages)=={'chat','agent','skills','files','history'}
+            assert set(app.shell.pages)=={'home','auto','talk','chat','agent','flow','skills','files','history','api'}
+            app.shell.show('talk')
+            from room_talk import participants
+            assert app.talk.target.get() in participants(app)
+            assert '仅群内发言' in app.talk.picker.sources
+            app.shell.show('auto')
+            root.update()
+            assert app.shell.auto_panel.stage=='idle'
+            app.shell.show('flow')
+            root.update()
+            assert app.shell.flow_panel and not app.shell.flow_panel.running
+            app.shell.show('chat')
             from room_task_tools import ToolBroker,ToolError
             readonly=ToolBroker(directory,directory/'audit',read_only=True)
             try: readonly.prepare({'tool':'write_file','arguments':{'path':'must-not-exist.txt','content':'x'}})
@@ -95,8 +161,9 @@ def run():
                 root.destroy()
                 store.close()
     return {"ok":True, "version":VERSION, "executable":sys.executable,
-            "checks":["bundled application modules", "Tcl/Tk GUI", "Pillow native image libraries",
-                      "full chat wallpaper", "avatar rendering", "eight settings pages",
+            "checks":["bundled application modules", "direct chat model and human option", "Tcl/Tk GUI", "Pillow native image libraries",
+                      "full chat wallpaper", "avatar rendering", "eight settings pages", "GGUF registration, deduplication and settings reopen (header fixture)",
+                      "main API page, context persistence, active capacity, share switch, URL and return navigation (loopback, no inference)",
                       "personality template and persistence", "encrypted credential roundtrip", "embedded workspace and eight native Skills", "Plan policy blocks writes", "composer work sliders and attachments", "editable PPTX generation and extraction", "private API off by default", "no model requests"]}
 
 

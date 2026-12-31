@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from room_version import VERSION
 
 class Interop:
+    workflow='idle'
     def __init__(self): self.server=None; self.token=''; self.inbox=queue.Queue(maxsize=32)
     def start(self):
         if self.server: return
@@ -22,7 +23,7 @@ class Interop:
                 return (self.headers.get('Host')==expected and not self.headers.get('Origin') and hmac.compare_digest(self.headers.get('Authorization','').encode(),'Bearer '.encode()+owner.token.encode()))
             def do_GET(self):
                 if not self.authorized(): self.reply(403,{'error':'forbidden'}); return
-                if self.path=='/v1/status': self.reply(200,{'application':'Model Room','version':VERSION,'scope':'local draft inbox','can_approve':False})
+                if self.path=='/v1/status': self.reply(200,{'application':'Model Room','version':VERSION,'scope':'local draft inbox','can_approve':False,'workflow':owner.workflow})
                 else: self.reply(404,{'error':'not found'})
             def do_POST(self):
                 if not self.authorized(): self.reply(403,{'error':'forbidden'}); return
@@ -31,7 +32,7 @@ class Interop:
                     length=int(self.headers.get('Content-Length','0'))
                     if not 1<=length<=64000: raise ValueError()
                     value=json.loads(self.rfile.read(length)); message=value['message']; kind=value.get('kind','message')
-                    if not isinstance(message,str) or not 1<=len(message)<=16000 or kind not in {'message','task'}: raise ValueError()
+                    if not isinstance(message,str) or not 1<=len(message)<=16000 or kind not in {'message','task','workflow'}: raise ValueError()
                     owner.inbox.put_nowait({'kind':kind,'message':message})
                 except queue.Full: self.reply(429,{'error':'inbox full'}); return
                 except (ValueError,KeyError,TypeError): self.reply(400,{'error':'invalid draft'}); return
